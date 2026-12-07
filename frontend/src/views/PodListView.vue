@@ -522,14 +522,16 @@ const emptyDescription = computed(() => {
                 </div>
               </td>
               <td class=" hidden lg:table-cell" :class="densityClass.cell">
-                <!-- ponytail: nowrap —— 真实集群的命名空间普遍带连字符
-                     （ai-app-test），芯片没有 nowrap 就会折成「ai-app-」
-                     「test」两行，把行高撑开。
-                     max-w + truncate 取代纯 nowrap：table-layout: auto 下
-                     列宽由内容撑开，一个 30 字符的命名空间能把整张表推到
-                     容器外，「存在时间」列被切掉而滚动条还是隐藏的。 -->
+                <!--
+                  ponytail: 命名空间是纯文本，不是胶囊。
+
+                  表格里 20 行就是 20 枚描边胶囊 —— 和「健康 Pod 的状态胶囊墙」
+                  是同一个问题：每行一个描边盒子，读者看到的就只剩盒子。手机
+                  卡片里它本来就是一行 mono 文本，桌面表格跟它对齐。
+                  truncate 自带 nowrap，连字符命名空间不会折行。
+                -->
                 <span
-                  class="inline-block max-w-[180px] truncate align-bottom rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+                  class="inline-block max-w-[180px] truncate align-bottom font-mono text-xs text-muted-foreground"
                   :title="row.namespace"
                 >
                   {{ row.namespace }}

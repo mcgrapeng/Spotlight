@@ -323,7 +323,12 @@ useEventListener(window, 'resize', () => {
     </template>
   </EmptyState>
 
-  <div v-else class="space-y-2">
+  <!--
+    ponytail: 500 条事件是 500 张描边卡片 —— 每张卡自己的边框把一列切成
+    500 块，读者扫的是边框不是内容。改成一块板里的分隔线行：和总览的分诊
+    板同一种形状（板 + 行），告警的身份由格子 + 暖底承担。
+  -->
+  <div v-else class="rounded-card border border-border bg-card overflow-hidden divide-y divide-border">
     <!--
       卡片统一为 div：把"展开"按钮塞进 router-link 是非法嵌套交互，
       详情跳转改由 footer 的独立链接承载（Audit §8.3）。
@@ -338,21 +343,15 @@ useEventListener(window, 'resize', () => {
       v-for="ev in filtered"
       :key="ev.name"
       :class="cn(
-        'group relative block rounded-card border transition-colors ease-app dur-fast overflow-hidden',
-        // ponytail: 卡片边框回到中性。之前是 border-warning/40，整张卡在
-        // 暗色下变成一块棕褐色，信号被稀释了。告警的身份由图标 + 芯片承担，
-        // 边框不需要再染一次色。
-        //
-        // 左边那条竖线从 3px 降到 1px：3px 撞上圆角就是「卡片上贴了根
-        // 胶条」，而且 12px 的圆角和 3px 的彩色边在几何上也打架
-        // （impeccable 的 craft-floor 明令禁止卡片上 >1px 的彩色边框）。
-        // 1px 足够在扫视时标出「这条是告警」，剩下的由图标和芯片说话。
+        'group relative block transition-colors ease-app dur-fast',
+        // 告警行留一层极淡的暖底；普通行不再降透明度 —— 487 行 90% 的
+        // 不透明度会把整页洗白，而降透明度的正是要读的字。
         ev.type === 'Warning'
-          ? 'border-border bg-warning/5 hover:bg-warning/10'
-          : 'border-border bg-card opacity-90 hover:opacity-100',
+          ? 'bg-warning/[0.04] hover:bg-warning/[0.08]'
+          : 'hover:bg-muted/40',
       )"
     >
-      <div class="flex items-start gap-3 p-3">
+      <div class="flex items-start gap-3 px-3 py-2.5">
         <!--
           ponytail: 严重度只有一个指示器 —— 一枚实心格子 + 旁边的词。
 

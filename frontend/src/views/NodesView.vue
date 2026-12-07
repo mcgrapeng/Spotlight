@@ -198,7 +198,7 @@ function podOverCount(n: NodeOut): number {
 
     <div
       v-else-if="nodeDisplays.length"
-      class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4"
+      class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4"
     >
       <Card
         v-for="d in nodeDisplays"

@@ -105,6 +105,16 @@ async def lifespan(_: FastAPI):
     #
     # Guarded on purpose: an unusable litellm must not stop the console from
     # booting. An operator who cannot reach their model still needs their logs.
+    #
+    # LITELLM_LOCAL_MODEL_COST_MAP: without it litellm fetches its price table
+    # from raw.githubusercontent.com on import. When that fetch fails it spawns
+    # a background retry thread that re-enters litellm's own import while the
+    # package is half-initialised; the logging filter it installed then raises
+    # KeyError: 'litellm' on the next log call and takes the whole process down
+    # at startup. The local backup table it falls back to anyway is what we
+    # want — this console talks to a self-hosted model, so per-token prices
+    # from a public table are noise.
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     try:
         import litellm  # noqa: F401
         log.info("ai.litellm.warm")
