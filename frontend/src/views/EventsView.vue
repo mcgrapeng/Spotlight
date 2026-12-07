@@ -43,11 +43,9 @@ function toggleExpand(name: string) {
  * 在这个产品里没有对应页面 —— 那就不给它们一个假链接，让读者点进
  * 一个查不到东西的地方。
  */
-function eventTarget(ev: EventOut): { name: string; params?: Record<string, string> } | null {
-  if (ev.involved_kind === 'Pod') {
-    return { name: 'pod-detail', params: { namespace: ev.namespace, name: ev.involved_name } }
-  }
-  if (ev.involved_kind === 'Node') return { name: 'nodes' }
+function routeFor(kind: string, namespace: string, name: string): { name: string; params?: Record<string, string> } | null {
+  if (kind === 'Pod') return { name: 'pod-detail', params: { namespace, name } }
+  if (kind === 'Node') return { name: 'nodes' }
   return null
 }
 
@@ -79,15 +77,70 @@ const filtered = computed(() => {
   return (events.value ?? []).filter(e => e.type === typeFilter.value)
 })
 
-/** 每条事件的目标，预先算好 —— 模板里不要重复调用。 */
-const eventTargets = computed(() => {
-  const map = new Map<string, { name: string; params?: Record<string, string> }>()
+/**
+ * 同一件事发生在多个对象上 → 折成一行。
+ *
+ * 真实集群一次拉 500 条，里面有一整串是「FindingPod / Couldn't find target
+ * pod pg-main-2」在 6 个 pg-main-daily-* 上各来一遍：message 一字不差，只有
+ * involved_name 和 count 不同。读者要的是「这件事涉及 6 个 Pod、重复了多少
+ * 次」，不是把同一句话读 6 遍。
+ *
+ * 折叠键 = type + reason + namespace + involved_kind + message。任何一项不同
+ * 就是另一件事，不折 —— 宁可少折一行，也不能把两件事并成一件。
+ */
+interface EventGroup {
+  key: string
+  type: string
+  reason: string
+  message: string
+  namespace: string
+  involved_kind: string
+  names: string[]
+  count: number
+  last_seen: string | null
+}
+
+const groups = computed<EventGroup[]>(() => {
+  const map = new Map<string, EventGroup>()
   for (const e of filtered.value) {
-    const t = eventTarget(e)
-    if (t) map.set(e.name, t)
+    const key = [e.type, e.reason, e.namespace, e.involved_kind, e.message].join('\u0000')
+    const g = map.get(key)
+    if (g) {
+      g.names.push(e.involved_name)
+      g.count += e.count
+      if (e.last_seen && (!g.last_seen || e.last_seen > g.last_seen)) g.last_seen = e.last_seen
+    } else {
+      map.set(key, {
+        key,
+        type: e.type,
+        reason: e.reason,
+        message: e.message,
+        namespace: e.namespace,
+        involved_kind: e.involved_kind,
+        names: [e.involved_name],
+        count: e.count,
+        last_seen: e.last_seen ?? null,
+      })
+    }
   }
-  return map
+  return [...map.values()]
 })
+
+/**
+ * 一组只有一个目标时才有「查看详情」：多个目标时那个链接不知道该去哪，
+ * 给一个假承诺不如不给。多目标的那几行，每个 Pod 名自己就是链接。
+ */
+function groupTarget(g: EventGroup) {
+  return g.names.length === 1 ? routeFor(g.involved_kind, g.namespace, g.names[0]) : null
+}
+
+/** 多目标那一行里前三个名字，附带各自能去的地方（没有页面的种类 to 是 null）。 */
+function groupLinks(g: EventGroup) {
+  return g.names.slice(0, 3).map((n) => ({
+    name: n,
+    to: routeFor(g.involved_kind, g.namespace, n),
+  }))
+}
 
 const countByType = computed<Record<string, number>>(() => {
   const c: Record<string, number> = { Warning: 0, Normal: 0 }
@@ -167,7 +220,7 @@ function measureOverflow() {
 }
 
 onMounted(() => nextTick(measureOverflow))
-watch(filtered, () => nextTick(measureOverflow))
+watch(groups, () => nextTick(measureOverflow))
 // The clamp comes back when a message collapses, so the button has to be
 // re-measured then too.
 watch(expanded, () => nextTick(measureOverflow))
@@ -271,6 +324,13 @@ useEventListener(window, 'resize', () => {
         </button>
         <span v-if="events && events.length > 0" class="text-xs text-muted-foreground ml-auto">
           {{ t('events.showingLatest', { count: events.length }) }}
+          <!--
+            折叠之后屏幕上的行数比事件数少。副标题写的是「7 / 500 个事件」，
+            而屏幕上只有 2 行 —— 不说明一下，值班的人会以为事件丢了。
+          -->
+          <template v-if="groups.length < filtered.length">
+            · {{ t('events.folded', { events: filtered.length, rows: groups.length }) }}
+          </template>
         </span>
       </div>
     </template>
@@ -340,13 +400,13 @@ useEventListener(window, 'resize', () => {
       之前这条主路径只有右下角一个 12px 的"查看详情 ›"，约 60×16px。
     -->
     <div
-      v-for="ev in filtered"
-      :key="ev.name"
+      v-for="g in groups"
+      :key="g.key"
       :class="cn(
         'group relative block transition-colors ease-app dur-fast',
         // 告警行留一层极淡的暖底；普通行不再降透明度 —— 487 行 90% 的
         // 不透明度会把整页洗白，而降透明度的正是要读的字。
-        ev.type === 'Warning'
+        g.type === 'Warning'
           ? 'bg-warning/[0.04] hover:bg-warning/[0.08]'
           : 'hover:bg-muted/40',
       )"
@@ -361,7 +421,7 @@ useEventListener(window, 'resize', () => {
         -->
         <span
           class="acuity-cell mt-1.5"
-          :class="ev.type === 'Warning' ? 'bg-warning' : 'bg-muted-foreground/40'"
+          :class="g.type === 'Warning' ? 'bg-warning' : 'bg-muted-foreground/40'"
           aria-hidden="true"
         />
         <div class="flex-1 min-w-0">
@@ -369,9 +429,9 @@ useEventListener(window, 'resize', () => {
             <span
               :class="cn(
                 'text-xs font-medium',
-                ev.type === 'Warning' ? 'text-warning' : 'text-muted-foreground',
+                g.type === 'Warning' ? 'text-warning' : 'text-muted-foreground',
               )"
-            >{{ t(`eventType.${ev.type}`, ev.type) }}</span>
+            >{{ t(`eventType.${g.type}`, g.type) }}</span>
             <!--
               reason 芯片现在自己做一件事：点开术语解释。
 
@@ -388,15 +448,43 @@ useEventListener(window, 'resize', () => {
               reason，按钮名全一样的话读屏用户没法分辨是哪一条。
             -->
             <ReasonChip
-              :term="ev.reason"
-              :message="ev.message"
-              :context="`${ev.involved_kind}/${ev.involved_name}`"
+              :term="g.reason"
+              :message="g.message"
+              :context="`${g.involved_kind}/${g.names[0]}`"
               size="xs"
               tone="neutral"
               class="font-mono text-foreground"
             />
-            <span class="text-xs text-muted-foreground">{{ ev.namespace }}</span>
-            <span class="text-xs text-muted-foreground font-mono">{{ ev.involved_kind }}/{{ ev.involved_name }}</span>
+            <span class="text-xs text-muted-foreground">{{ g.namespace }}</span>
+            <!--
+              涉及的对象：一个就照旧写成 kind/name；多个（折叠行）列出前三个
+              名字，每个自己就是链接 —— 整行链接在多目标时不知道该去哪。
+            -->
+            <span
+              v-if="g.names.length === 1"
+              class="text-xs text-muted-foreground font-mono"
+            >{{ g.involved_kind }}/{{ g.names[0] }}</span>
+            <template v-else>
+              <template v-for="link in groupLinks(g)" :key="link.name">
+                <!--
+                  只有真能去的地方才做成链接。Backup / Job 这类对象在这个
+                  产品里没有页面 —— 塞进 router-link 会渲染成一个指向当前页
+                  的假链接，点下去哪儿也不去。
+                -->
+                <router-link
+                  v-if="link.to"
+                  :to="link.to"
+                  :aria-label="t('events.viewDetailOf', { name: `${g.involved_kind}/${link.name}` })"
+                  class="relative z-10 font-mono text-xs text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm"
+                >{{ link.name }}</router-link>
+                <span v-else class="font-mono text-xs text-muted-foreground">{{ link.name }}</span>
+              </template>
+              <span
+                v-if="g.names.length > 3"
+                class="text-xs text-muted-foreground"
+                :title="g.names.join('\n')"
+              >{{ t('events.andMore', { count: g.names.length - 3 }) }}</span>
+            </template>
           </div>
           <!--
             message 是用户来 events 页真正要读的内容，必须是视觉主角，
@@ -407,18 +495,18 @@ useEventListener(window, 'resize', () => {
             这是网页本来的规矩：链接负责跳转，文字负责选中。
           -->
           <p
-            :ref="setMsgEl(ev.name)"
+            :ref="setMsgEl(g.key)"
             :class="cn(
               'relative z-10 mt-2 text-base leading-snug',
-              expanded.has(ev.name) ? '' : 'line-clamp-3',
-              ev.type === 'Warning' ? 'text-foreground font-medium' : 'text-foreground/80',
+              expanded.has(g.key) ? '' : 'line-clamp-3',
+              g.type === 'Warning' ? 'text-foreground font-medium' : 'text-foreground/80',
             )"
           >
-            {{ ev.message }}
+            {{ g.message }}
           </p>
           <div class="text-xs text-muted-foreground mt-2 flex items-center gap-3">
-            <span :title="ev.last_seen ?? undefined">{{ formatRel(ev.last_seen ?? null) }}</span>
-            <span v-if="ev.count > 1" class="inline-flex items-center gap-1">
+            <span :title="g.last_seen ?? undefined">{{ formatRel(g.last_seen) }}</span>
+            <span v-if="g.count > 1" class="inline-flex items-center gap-1">
               <!--
                 次数这里原来是 opacity-60 的次要文字：暗色下 3.2:1，
                 低于 AA 的 4.5:1。现在层级靠颜色承担（数字用 foreground，
@@ -427,21 +515,21 @@ useEventListener(window, 'resize', () => {
                 被读到的那个数。
               -->
               <span aria-hidden="true">×</span>
-              <span class="tabular-nums font-medium text-foreground">{{ formatNumber(ev.count) }}</span>
+              <span class="tabular-nums font-medium text-foreground">{{ formatNumber(g.count) }}</span>
               <span>{{ t('events.times') }}</span>
             </span>
             <div class="ml-auto flex items-center gap-3">
               <button
-                v-if="overflows.has(ev.name) || expanded.has(ev.name)"
+                v-if="overflows.has(g.key) || expanded.has(g.key)"
                 type="button"
                 class="relative z-10 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm"
-                @click.stop="toggleExpand(ev.name)"
+                @click.stop="toggleExpand(g.key)"
               >
                 <component
-                  :is="expanded.has(ev.name) ? ChevronDown : ChevronRight"
+                  :is="expanded.has(g.key) ? ChevronDown : ChevronRight"
                   :size="12" :stroke-width="2" aria-hidden="true"
                 />
-                {{ expanded.has(ev.name) ? t('events.collapse') : t('events.expand') }}
+                {{ expanded.has(g.key) ? t('events.collapse') : t('events.expand') }}
               </button>
               <!--
                 这个链接用 ::after 铺满整张卡（定位祖先是 relative 的卡片），
@@ -452,9 +540,9 @@ useEventListener(window, 'resize', () => {
                 铺不开。展开按钮 z-10 浮在 ::after 之上，两者互不抢点击。
               -->
               <router-link
-                v-if="eventTargets.get(ev.name)"
-                :to="eventTargets.get(ev.name)!"
-                :aria-label="t('events.viewDetailOf', { name: `${ev.involved_kind}/${ev.involved_name}` })"
+                v-if="groupTarget(g)"
+                :to="groupTarget(g)!"
+                :aria-label="t('events.viewDetailOf', { name: `${g.involved_kind}/${g.names[0]}` })"
                 class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm after:absolute after:inset-0 after:content-['']"
               >
                 {{ t('events.viewDetail') }}

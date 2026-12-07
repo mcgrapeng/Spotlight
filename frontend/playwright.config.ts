@@ -125,7 +125,14 @@ export default defineConfig({
   testIgnore: ['**/logs.spec.ts', '**/auth-live.spec.ts', '**/zz-*.spec.ts'],
   timeout: 60_000,
   expect: { timeout: 5_000 },
-  fullyParallel: true,
+  // ponytail: 文件内串行，文件间并行。
+  //
+  // fullyParallel 会把同一个文件里的测试拆到多个 worker。functional-live
+  // 那 50 条是对着**一个**后端进程和**一个**真实集群跑的 —— 多个 worker 同时
+  // 压它，5 秒的 expect 超时就会偶发失手，而且每次换一条（命名空间切换、
+  // 命令面板……）。单线程跑是 116 全绿，并行是 115 + 一条随机失败。
+  // 文件间仍然并行，mock 掉的那些 spec 不受影响。
+  fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,

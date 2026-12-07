@@ -249,6 +249,8 @@ export default {
     // A row of links all announced as "View details" tells a screen
     // reader nothing about which one is which.
     viewDetailOf: 'View {name} details',
+    andMore: '+{count} more',
+    folded: '{events} events in {rows} rows',
   },
   favorites: {
     subtitle: '{count} favorites',

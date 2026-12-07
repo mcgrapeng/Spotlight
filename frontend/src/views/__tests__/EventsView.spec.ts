@@ -34,6 +34,7 @@ vi.mock('@/api/endpoints', () => ({
 
 import EventsView from '../EventsView.vue'
 import { getI18n } from '@/i18n'
+import { eventsApi } from '@/api/endpoints'
 
 const i18n = getI18n()
 
@@ -92,6 +93,61 @@ describe('EventsView message truncation', () => {
 
     // Collapsing brings the clamp back, and the button has to stay.
     expect(expandButton(wrapper)).toBeTruthy()
+  })
+})
+
+describe('EventsView folding', () => {
+  const ev = (over: Record<string, unknown>) => ({
+    name: 'e', namespace: 'default', type: 'Warning', reason: 'FindingPod',
+    involved_kind: 'Pod', involved_name: 'p1', count: 1,
+    last_seen: '2026-10-21T09:00:00Z', message: 'same', ...over,
+  })
+
+  it('folds the same event on several pods into one row and sums the count', async () => {
+    // 真实集群里一整串是同一句话在 6 个 Pod 上各来一遍 —— 读者要的是
+    // 「这件事涉及几个 Pod、重复了多少次」，不是把同一句话读 6 遍。
+    vi.mocked(eventsApi.list).mockResolvedValueOnce([
+      ev({ name: 'a', involved_name: 'p1', count: 2 }),
+      ev({ name: 'b', involved_name: 'p2', count: 3, last_seen: '2026-10-21T09:05:00Z' }),
+    ] as any)
+
+    const wrapper = mountEvents()
+    await flushPromises()
+
+    expect(wrapper.findAll('p').filter((p) => p.text() === 'same')).toHaveLength(1)
+    expect(wrapper.text()).toContain('p1')
+    expect(wrapper.text()).toContain('p2')
+    // 次数求和（2 + 3），不是各说各的
+    expect(wrapper.text()).toContain('5')
+  })
+
+  it('keeps events apart when the message differs', async () => {
+    vi.mocked(eventsApi.list).mockResolvedValueOnce([
+      ev({ name: 'a', involved_name: 'p1', message: 'one' }),
+      ev({ name: 'b', involved_name: 'p2', message: 'two' }),
+    ] as any)
+
+    const wrapper = mountEvents()
+    await flushPromises()
+
+    expect(wrapper.findAll('p').filter((p) => p.text() === 'one')).toHaveLength(1)
+    expect(wrapper.findAll('p').filter((p) => p.text() === 'two')).toHaveLength(1)
+  })
+
+  it('does not promise a single destination on a folded row', async () => {
+    // 多目标的那一行没有「查看详情」：那个链接不知道该去哪。名字自己就是链接。
+    vi.mocked(eventsApi.list).mockResolvedValueOnce([
+      ev({ name: 'a', involved_name: 'p1' }),
+      ev({ name: 'b', involved_name: 'p2' }),
+    ] as any)
+
+    const wrapper = mountEvents()
+    await flushPromises()
+
+    const overlay = wrapper.findAllComponents(RouterLinkStub).filter((l) =>
+      l.classes().join(' ').includes('after:inset-0'),
+    )
+    expect(overlay).toHaveLength(0)
   })
 })
 

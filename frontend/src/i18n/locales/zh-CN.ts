@@ -264,6 +264,8 @@ export default {
     viewDetail: '查看详情',
     // 列表里一排链接都念「查看详情」，读屏用户不知道各自指向谁。
     viewDetailOf: '查看 {name} 详情',
+    andMore: '等 {count} 个',
+    folded: '{events} 条折成 {rows} 行',
   },
   favorites: {
     subtitle: '{count} 个收藏',
