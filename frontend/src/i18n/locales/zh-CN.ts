@@ -34,6 +34,16 @@ export default {
       token: '访问令牌',
       password: '密码',
       otp: 'MFA 一次性码（6 位 TOTP）',
+      kubeconfig: 'kubeconfig',
+      server: 'API Server 地址',
+      bearer_token: 'Bearer Token',
+      cluster_user: '集群账号',
+      cluster_password: '集群密码',
+      insecure: '跳过 TLS 证书校验',
+    },
+    fieldHint: {
+      kubeconfig: '三选一：粘贴完整 kubeconfig；或填 API Server + Token；或 API Server + 账号密码',
+      insecure: '自签证书的集群才需要勾选',
     },
   },
   dashboard: {
@@ -662,6 +672,9 @@ export default {
     // 于是「INFO+ 513」说的是 513 行都没被读懂。
     severityUnknown: '未识别',
     severityUnknownLines: '未识别 · {count} 行',
+    severityUnknownRow: '这一行没有可识别的级别',
+    severityMapLabel: '日志位置与严重度分布',
+    severityMapTitle: '严重度分布 · 点击或拖动跳转，方向键滚动',
     // ponytail: 容器这一行是筛选器，不是页签。
     //
     // 它原来用 role="tablist" / role="tab" —— 没有 tabpanel，没有

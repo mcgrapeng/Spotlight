@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useResizeObserver } from '@vueuse/core'
 import { Search, RefreshCw, AlertTriangle, ChevronLeft, ChevronRight, Info, X } from '@lucide/vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingState from '@/components/common/LoadingState.vue'
@@ -293,6 +294,21 @@ const pagedPods = computed(() => {
   return visiblePods.value.slice(start, start + pageSize.value)
 })
 
+// ponytail: 横向溢出提示。1280px 下这张表仍比容器宽 104px、1024px 下宽
+// 360px，而滚动条是隐藏的 overlay —— 被切掉的「存在时间」于是看起来
+// 「就这么多」。右侧渐变只在真的还有内容时出现，滚到头就消失。
+const tableWrap = ref<HTMLElement | null>(null)
+const hasOverflowX = ref(false)
+const atRightEdge = ref(true)
+function measureOverflow() {
+  const el = tableWrap.value
+  if (!el) return
+  hasOverflowX.value = el.scrollWidth - el.clientWidth > 1
+  atRightEdge.value = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1
+}
+useResizeObserver(tableWrap, measureOverflow)
+watch(pagedPods, () => nextTick(measureOverflow))
+
 const filtered = computed(
   () => search.value !== '' || statusFilter.value !== 'all' || attentionOnly.value,
 )
@@ -439,7 +455,12 @@ const emptyDescription = computed(() => {
       </EmptyState>
       </div>
       <!-- 桌面 / 大屏: 表格 -->
-      <div v-else class="overflow-auto flex-1 min-h-0 hidden md:block">
+      <div v-else class="relative flex-1 min-h-0 hidden md:block">
+        <div
+          ref="tableWrap"
+          class="absolute inset-0 overflow-auto scroll-x-hint"
+          @scroll="measureOverflow"
+        >
         <table
           class="w-full"
           :class="cn(densityClass.text, loading && data.items.length > 0 && 'opacity-60 transition-opacity ease-app dur-base')"
@@ -455,10 +476,10 @@ const emptyDescription = computed(() => {
               <th scope="col" class="text-left font-medium w-[160px]" :class="densityClass.head" :aria-sort="ariaSortFor('phase')">
                 <SortableHeader :label="t('pods.colStatus')" :active="sortKey === 'phase'" :dir="sortDir" @toggle="toggle('phase')" />
               </th>
-              <th scope="col" class="text-left font-medium w-[110px]" :class="densityClass.head" :aria-sort="ariaSortFor('containers')">
+              <th scope="col" class="text-left font-medium w-[110px] whitespace-nowrap" :class="densityClass.head" :aria-sort="ariaSortFor('containers')">
                 <SortableHeader :label="t('pods.colContainers')" :active="sortKey === 'containers'" :dir="sortDir" @toggle="toggle('containers')" />
               </th>
-              <th scope="col" class="text-left font-medium w-[100px]" :class="densityClass.head" :aria-sort="ariaSortFor('restarts')">
+              <th scope="col" class="text-left font-medium w-[100px] whitespace-nowrap" :class="densityClass.head" :aria-sort="ariaSortFor('restarts')">
                 <SortableHeader :label="t('pods.colRestarts')" :active="sortKey === 'restarts'" :dir="sortDir" @toggle="toggle('restarts')" />
               </th>
               <th scope="col" class="text-left font-medium w-[140px] hidden lg:table-cell" :class="densityClass.head" :aria-sort="ariaSortFor('node')">
@@ -488,21 +509,29 @@ const emptyDescription = computed(() => {
                 <div class="flex flex-col gap-0.5 min-w-0">
                   <router-link
                     :to="{ name: 'pod-detail', params: { namespace: row.namespace, name: row.name } }"
-                    class="font-mono text-sm font-medium text-foreground truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    class="font-mono text-sm font-medium text-foreground truncate max-w-[320px] rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    :title="row.name"
                     :aria-label="t('pods.viewDetail', { name: row.name })"
                     @click.stop
                   >{{ row.name }}</router-link>
                   <span
                     v-if="row.owner_kind"
-                    class="text-xs text-muted-foreground font-mono truncate"
+                    class="text-xs text-muted-foreground font-mono truncate max-w-[320px]"
+                    :title="`${row.owner_kind}/${row.owner_name}`"
                   >{{ row.owner_kind }}/{{ row.owner_name }}</span>
                 </div>
               </td>
               <td class=" hidden lg:table-cell" :class="densityClass.cell">
                 <!-- ponytail: nowrap —— 真实集群的命名空间普遍带连字符
                      （ai-app-test），芯片没有 nowrap 就会折成「ai-app-」
-                     「test」两行，把行高撑开。 -->
-                <span class="inline-flex items-center whitespace-nowrap rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                     「test」两行，把行高撑开。
+                     max-w + truncate 取代纯 nowrap：table-layout: auto 下
+                     列宽由内容撑开，一个 30 字符的命名空间能把整张表推到
+                     容器外，「存在时间」列被切掉而滚动条还是隐藏的。 -->
+                <span
+                  class="inline-block max-w-[180px] truncate align-bottom rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+                  :title="row.namespace"
+                >
                   {{ row.namespace }}
                 </span>
               </td>
@@ -596,6 +625,13 @@ const emptyDescription = computed(() => {
             </tr>
           </tbody>
         </table>
+        </div>
+        <!-- 还有内容在右边：渐变盖住被切的那一列，滚到头就消失。 -->
+        <div
+          v-if="hasOverflowX && !atRightEdge"
+          class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent"
+          aria-hidden="true"
+        />
       </div>
 
       <!-- 平板 / 手机: 卡片列表 (Audit §14.1) -->

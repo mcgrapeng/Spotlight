@@ -50,6 +50,13 @@ function fieldLabel(f: ProviderField): string {
   return te(key) ? t(key) : f.label
 }
 
+/** Same rule as the label: the frontend owns the wording when it has one. */
+function fieldHint(f: ProviderField): string {
+  const key = `login.fieldHint.${f.name}`
+  if (te(key)) return t(key)
+  return f.hint ?? ''
+}
+
 function inputTypeFor(f: ProviderField): string {
   if (f.type === 'password') return 'password'
   // 'otp' and 'text' both render as <input type="text">; the difference is
@@ -87,8 +94,13 @@ async function submitAuth() {
   if (!username.value.trim() || auth.busy) return
   // Snapshot only the fields the provider asked for — empty strings are
   // intentional so optional fields like `otp` arrive as `""`, not undefined.
+  // A textarea is the exception: its content is a document (a kubeconfig), and
+  // trimming it would rewrite what the user pasted.
   const payload: Record<string, string> = {}
-  for (const f of fields.value) payload[f.name] = (fieldValues[f.name] ?? '').trim()
+  for (const f of fields.value) {
+    const raw = fieldValues[f.name] ?? ''
+    payload[f.name] = f.type === 'textarea' ? raw : raw.trim()
+  }
   const r = await auth.login(username.value.trim(), payload)
   if (!r) return
   if (r.clusters_error) {
@@ -227,37 +239,79 @@ async function onRetryClusters() {
           </div>
 
           <!-- Dynamic fields driven by provider.fields — token plugin shows
-               ONE token field, teleport shows password + optional otp. -->
+               ONE token field, teleport shows password + optional otp, the
+               credentials plugin shows a kubeconfig textarea plus the
+               API-Server alternatives and a TLS checkbox. -->
           <div v-for="f in fields" :key="f.name">
-            <label class="text-sm font-medium mb-1.5 block" :for="`login-${f.name}`">
-              {{ fieldLabel(f) }}
-              <span
-                v-if="!f.required"
-                class="text-xs font-normal text-muted-foreground ml-1"
-              >{{ t('login.optional') }}</span>
-            </label>
-            <div :class="f.type === 'otp' ? 'relative' : ''">
-              <KeyRound
-                v-if="f.type === 'otp'"
-                :size="14"
-                :stroke-width="1.75"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-                aria-hidden="true"
-              />
-              <Input
+            <!-- A checkbox carries its own label; a label above it would say
+                 the same thing twice. -->
+            <template v-if="f.type === 'checkbox'">
+              <label class="flex items-center gap-2 text-sm" :for="`login-${f.name}`">
+                <input
+                  :id="`login-${f.name}`"
+                  v-model="fieldValues[f.name]"
+                  type="checkbox"
+                  true-value="true"
+                  false-value=""
+                  class="h-4 w-4 rounded border-input accent-foreground"
+                  :disabled="auth.busy"
+                >
+                <span>{{ fieldLabel(f) }}</span>
+                <span
+                  v-if="!f.required"
+                  class="text-xs font-normal text-muted-foreground"
+                >{{ t('login.optional') }}</span>
+              </label>
+              <p v-if="fieldHint(f)" class="text-xs text-muted-foreground mt-1">
+                {{ fieldHint(f) }}
+              </p>
+            </template>
+
+            <template v-else>
+              <label class="text-sm font-medium mb-1.5 block" :for="`login-${f.name}`">
+                {{ fieldLabel(f) }}
+                <span
+                  v-if="!f.required"
+                  class="text-xs font-normal text-muted-foreground ml-1"
+                >{{ t('login.optional') }}</span>
+              </label>
+              <p v-if="fieldHint(f)" class="text-xs text-muted-foreground mb-1.5">
+                {{ fieldHint(f) }}
+              </p>
+
+              <textarea
+                v-if="f.type === 'textarea'"
                 :id="`login-${f.name}`"
                 v-model="fieldValues[f.name]"
-                :type="inputTypeFor(f)"
-                :inputmode="f.type === 'otp' ? 'numeric' : undefined"
-                :autocomplete="autoCompleteFor(f)"
-                :pattern="f.type === 'otp' ? '[0-9]*' : undefined"
-                :maxlength="f.type === 'otp' ? 9 : undefined"
-                :class="f.type === 'otp' ? 'pl-8' : ''"
+                rows="7"
+                spellcheck="false"
+                class="flex w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50"
                 :disabled="auth.busy"
-                :required="f.required"
-                :placeholder="f.type === 'otp' ? t('login.otpPlaceholder') : ''"
               />
-            </div>
+
+              <div v-else :class="f.type === 'otp' ? 'relative' : ''">
+                <KeyRound
+                  v-if="f.type === 'otp'"
+                  :size="14"
+                  :stroke-width="1.75"
+                  class="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+                  aria-hidden="true"
+                />
+                <Input
+                  :id="`login-${f.name}`"
+                  v-model="fieldValues[f.name]"
+                  :type="inputTypeFor(f)"
+                  :inputmode="f.type === 'otp' ? 'numeric' : undefined"
+                  :autocomplete="autoCompleteFor(f)"
+                  :pattern="f.type === 'otp' ? '[0-9]*' : undefined"
+                  :maxlength="f.type === 'otp' ? 9 : undefined"
+                  :class="f.type === 'otp' ? 'pl-8' : ''"
+                  :disabled="auth.busy"
+                  :required="f.required"
+                  :placeholder="f.type === 'otp' ? t('login.otpPlaceholder') : ''"
+                />
+              </div>
+            </template>
           </div>
 
           <p v-if="auth.error" class="text-sm text-error" role="alert">

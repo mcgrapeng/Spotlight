@@ -16,7 +16,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import PermissionDenied from '@/components/common/PermissionDenied.vue'
 import StatusChip from '@/components/common/StatusChip.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
-import { cn } from '@/lib/utils'
+import { cn, formatNumber } from '@/lib/utils'
 import { isAllNamespaces } from '@/utils/namespace'
 import dayjs from '@/utils/dayjs'
 import type { EventOut } from '@/api/types'
@@ -423,7 +423,7 @@ useEventListener(window, 'resize', () => {
                 被读到的那个数。
               -->
               <span aria-hidden="true">×</span>
-              <span class="tabular-nums font-medium text-foreground">{{ ev.count }}</span>
+              <span class="tabular-nums font-medium text-foreground">{{ formatNumber(ev.count) }}</span>
               <span>{{ t('events.times') }}</span>
             </span>
             <div class="ml-auto flex items-center gap-3">

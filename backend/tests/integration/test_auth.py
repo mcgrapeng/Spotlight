@@ -116,6 +116,21 @@ def test_status_shape(fake_plugin, monkeypatch):
     assert out["session"] is None
 
 
+def test_status_passes_field_hints(fake_plugin, monkeypatch):
+    """The login page renders a hint line under a field, so the route has to
+    carry the plugin's hint through — not just name/label/type/required."""
+    from app.infrastructure.auth.plugins.base import FormField
+
+    fake_plugin._fields = [
+        FormField(name="kubeconfig", label="kubeconfig", type="textarea",
+                  required=False, hint="三选一"),
+    ]
+    monkeypatch.setenv("AUTH_PROVIDER", "token")
+    get_settings.cache_clear()
+    out = _status_via_dependency()
+    assert out["provider"]["fields"][0]["hint"] == "三选一"
+
+
 def test_status_no_provider(monkeypatch):
     monkeypatch.setenv("AUTH_PROVIDER", "")
     monkeypatch.setenv("API_TOKEN", "")
@@ -329,6 +344,51 @@ def test_cluster_name_whitelist(fake_plugin, monkeypatch):
     )
     r = client.post("/api/v1/auth/cluster", json={"cluster": "evil; rm -rf /"})
     assert r.status_code == 422
+
+
+def test_cluster_name_accepts_real_context_names(fake_plugin, monkeypatch):
+    """The token plugin lists kubeconfig context names, and those are not
+    `A-Za-z0-9._-`: kubectl's default is `user@cluster`, EKS contexts are ARNs.
+
+    The old whitelist rejected both, so direct mode logged in and then could
+    never pick a cluster — 422 here, 409 on every data route afterwards.
+    """
+    monkeypatch.setenv("AUTH_PROVIDER", "token")
+    get_settings.cache_clear()
+
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    client.post(
+        "/api/v1/auth/login",
+        json={"username": "alice", "fields": {"token": "x"}},
+    )
+    for name in (
+        "kubernetes-admin@kubernetes",
+        "arn:aws:eks:cn-north-1:123456789012:cluster/prod",
+        "kind-kind",
+        "gke_my-project_us-central1-a_my-cluster",
+    ):
+        r = client.post("/api/v1/auth/cluster", json={"cluster": name})
+        assert r.status_code == 200, (name, r.text)
+        assert fake_plugin.acquired[-1] == name
+
+
+def test_cluster_name_rejects_option_injection(fake_plugin, monkeypatch):
+    """A leading `-` would be read as a flag by `tsh kube login <name>`."""
+    monkeypatch.setenv("AUTH_PROVIDER", "token")
+    get_settings.cache_clear()
+
+    from fastapi.testclient import TestClient
+    from app.main import app
+    client = TestClient(app)
+    client.post(
+        "/api/v1/auth/login",
+        json={"username": "alice", "fields": {"token": "x"}},
+    )
+    for name in ("--insecure", "-x", "a b", "a\nb", "a\tb"):
+        r = client.post("/api/v1/auth/cluster", json={"cluster": name})
+        assert r.status_code == 422, (name, r.text)
 
 
 # ── Rate limit (preserved 10/5min/IP) ─────────────────────────────────────

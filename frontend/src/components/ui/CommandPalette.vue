@@ -41,13 +41,24 @@ whenever(cmdK, () => { open.value = true })
 // Shift + Slash）：没有任何 dialog 打开。而 useLogKeyboardShortcuts 用的是
 // `e.key === '?'`，所以日志面板自己的帮助是能用的 —— 两个面板，一个通
 // 一个不通。
-onKeyStroke('?', () => {
-  // "?" typed inside a text field is a character, not a shortcut
-  if (isTypingTarget(document.activeElement)) return
+onKeyStroke('?', (e) => {
+  // "?" typed inside a text field is a character, not a shortcut — except in
+  // the palette's own search box, where the footer advertises this key. Focus
+  // lands there when the palette opens, so isTypingTarget used to swallow the
+  // key and the panel answered "未找到结果。": the footer taught a key that
+  // did nothing.
+  if (!open.value && isTypingTarget(document.activeElement)) return
   // The log viewer has its own `?` panel, and it is the accurate one
   // (it lists the log's real bindings). Two panels opening on one keypress
   // is worse than neither.
   if (keyboardRegionClaimed.value) return
+  e.preventDefault()
+  // One dialog at a time: hand the screen over instead of stacking two.
+  if (open.value) {
+    open.value = false
+    nextTick(() => { shortcutsOpen.value = true })
+    return
+  }
   shortcutsOpen.value = true
 })
 

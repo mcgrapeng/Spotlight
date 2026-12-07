@@ -47,6 +47,25 @@ const teleportStatus = {
   session: null,
 }
 
+const credentialsStatus = {
+  configured: true,
+  provider: {
+    id: 'credentials',
+    label: '集群凭证',
+    fields: [
+      { name: 'kubeconfig', label: 'kubeconfig', type: 'textarea', required: false, hint: '三选一：…' },
+      { name: 'server', label: 'API Server 地址', type: 'text', required: false },
+      { name: 'bearer_token', label: 'Bearer Token', type: 'password', required: false },
+      { name: 'cluster_user', label: '集群账号', type: 'text', required: false },
+      { name: 'cluster_password', label: '集群密码', type: 'password', required: false },
+      { name: 'insecure', label: '跳过 TLS 证书校验', type: 'checkbox', required: false, hint: '自签证书…' },
+    ],
+  },
+  auth_required: true,
+  client_session: false,
+  session: null,
+}
+
 async function mountLogin(pinia: Pinia) {
   const wrapper = mount(LoginView, {
     global: { plugins: [pinia, getI18n()] },
@@ -296,5 +315,48 @@ describe('LoginView', () => {
     await flushPromises()
 
     expect(routerReplace).toHaveBeenCalledWith('/pods')
+  })
+
+  // ── credentials plugin: the user brings their own cluster credentials ──
+  it('renders a textarea, a checkbox and the hints for the credentials plugin', async () => {
+    vi.mocked(authApi.status).mockResolvedValue(credentialsStatus as any)
+    const auth = useAuthStore()
+    await auth.refreshStatus()
+    const wrapper = await mountLogin(pinia)
+
+    expect(wrapper.find('textarea#login-kubeconfig').exists()).toBe(true)
+    expect(wrapper.find('input#login-insecure').attributes('type')).toBe('checkbox')
+    expect(wrapper.find('input#login-server').exists()).toBe(true)
+    expect(wrapper.find('input#login-bearer_token').attributes('type')).toBe('password')
+    // The hint wording belongs to the frontend, like the labels.
+    expect(wrapper.text()).toContain('三选一')
+  })
+
+  it('sends a pasted kubeconfig verbatim and the TLS checkbox as a string', async () => {
+    // The kubeconfig IS the credential: trimming it would rewrite what the
+    // user pasted, and the backend writes the bytes it receives.
+    vi.mocked(authApi.status).mockResolvedValue(credentialsStatus as any)
+    vi.mocked(authApi.login).mockResolvedValue({
+      ok: true, kube_clusters: [], message: 'ok', clusters_error: null,
+    } as any)
+    const auth = useAuthStore()
+    await auth.refreshStatus()
+    const wrapper = await mountLogin(pinia)
+
+    const yaml = 'apiVersion: v1\nkind: Config\ncontexts: []\n'
+    await wrapper.find('#login-user').setValue('alice')
+    await wrapper.find('textarea#login-kubeconfig').setValue(yaml)
+    await wrapper.find('input#login-insecure').setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(authApi.login).toHaveBeenCalledWith('alice', {
+      kubeconfig: yaml,
+      server: '',
+      bearer_token: '',
+      cluster_user: '',
+      cluster_password: '',
+      insecure: 'true',
+    })
   })
 })

@@ -400,6 +400,7 @@ const estSamples = new Map<string, { h: number; run: boolean }>()
 // table through a computed made every scroll event allocate a reactive
 // array and re-render both spacers; the arithmetic itself is microseconds.
 let offsetsBuf = new Float64Array(1)
+const offsetsVersion = ref(0)
 
 // The two spacers. Plain refs, written imperatively by syncSpacers().
 const padTop = ref(0)
@@ -423,6 +424,9 @@ function rebuildOffsets(): void {
     acc += heightOf(gs[i])
     offsetsBuf[i + 1] = acc
   }
+  // offsetsBuf is deliberately outside Vue's reactivity, so anything that
+  // reads it (the severity strip) needs this to know it moved.
+  offsetsVersion.value++
 }
 
 /** Largest group index whose top edge is at or above `px`. */
@@ -463,6 +467,115 @@ function syncSpacers(): void {
   padTop.value = offsetsBuf[start] ?? 0
   const tail = offsetsBuf[groups.value.length] ?? 0
   padBottom.value = Math.max(0, tail - (offsetsBuf[end] ?? 0))
+}
+
+// ── 严重度分布条 ─────────────────────────────────────────────────────────
+// ponytail: 491 行里 17 个 ERROR 散在何处，这个面板原来答不出来 —— 顶部那排
+// 计数只说「有多少」，不说「在哪」。offsetsBuf 是全量组的前缀和（真实测量 +
+// 估算），所以这条能做到像素级准确：刻度位置就是那一组在内容里的偏移，点击
+// 跳转用同一个数字，不存在「图上在这、跳过去不在这」的错位。分桶只做视觉
+// 降噪，不改变定位精度。
+const STRIP_BUCKETS = 120
+const viewTop = ref(0)
+const viewHeight = ref(0)
+
+function syncViewMetrics(): void {
+  const el = scrollEl.value
+  if (!el) return
+  viewTop.value = el.scrollTop
+  viewHeight.value = el.clientHeight
+}
+
+function sevRank(s: string): number {
+  const k = s.toLowerCase()
+  if (SEV_FATAL_KEYS.has(k)) return 4
+  if (SEV_ERROR_KEYS.has(k)) return 3
+  if (k === 'warn' || k === 'warning') return 2
+  return 0
+}
+
+const severityStrip = computed(() => {
+  offsetsVersion.value // 依赖：offsets 变了要重算
+  const gs = groups.value
+  const n = gs.length
+  const total = offsetsBuf[n] ?? 0
+  if (n === 0 || total <= 0) return { total: 0, marks: [] as { top: number; kind: 'error' | 'warn' }[] }
+
+  const bucketPx = total / STRIP_BUCKETS
+  const ranks = new Int8Array(STRIP_BUCKETS)
+  for (let i = 0; i < n; i++) {
+    const r = sevRank(gs[i].lines[0].raw.severity)
+    if (r === 0) continue
+    const top = offsetsBuf[i]
+    const bottom = offsetsBuf[i + 1]
+    const b0 = Math.min(STRIP_BUCKETS - 1, Math.floor(top / bucketPx))
+    const b1 = Math.min(STRIP_BUCKETS - 1, Math.max(b0, Math.floor((bottom - 0.01) / bucketPx)))
+    for (let b = b0; b <= b1; b++) if (ranks[b] < r) ranks[b] = r
+  }
+
+  const marks: { top: number; kind: 'error' | 'warn' }[] = []
+  for (let b = 0; b < STRIP_BUCKETS; b++) {
+    if (ranks[b] === 0) continue
+    marks.push({ top: (b / STRIP_BUCKETS) * 100, kind: ranks[b] >= 3 ? 'error' : 'warn' })
+  }
+  return { total, marks }
+})
+
+/** Only worth showing when the content actually scrolls. */
+const showStrip = computed(
+  () => severityStrip.value.total > viewHeight.value * 1.5,
+)
+
+function stripFraction(e: { clientY: number }, strip: HTMLElement): number {
+  const r = strip.getBoundingClientRect()
+  if (r.height <= 0) return 0
+  return Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
+}
+
+function jumpFromStrip(e: PointerEvent): void {
+  const el = scrollEl.value
+  if (!el) return
+  const total = offsetsBuf[groups.value.length] ?? 0
+  if (total <= 0) return
+  const target = stripFraction(e, e.currentTarget as HTMLElement) * total - el.clientHeight / 2
+  // Always instant. A smooth scroll across thousands of pixels is both slow and
+  // self-defeating here: onScroll captures an anchor every frame and the
+  // settle snaps the reader back to it, so the animation never arrives. A
+  // minimap jump is a teleport — the same reason dragging a scrollbar is.
+  scrollToPosition(
+    Math.max(0, Math.min(total - el.clientHeight, target)),
+    'correction',
+  )
+}
+
+let stripDragging = false
+function onStripPointerDown(e: PointerEvent): void {
+  stripDragging = true
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  jumpFromStrip(e)
+}
+function onStripPointerMove(e: PointerEvent): void {
+  if (stripDragging) jumpFromStrip(e)
+}
+function onStripPointerUp(): void {
+  stripDragging = false
+}
+
+function onStripKey(e: KeyboardEvent): void {
+  const el = scrollEl.value
+  if (!el) return
+  const total = offsetsBuf[groups.value.length] ?? 0
+  const page = el.clientHeight
+  let next: number | null = null
+  if (e.key === 'ArrowDown') next = el.scrollTop + page * 0.25
+  else if (e.key === 'ArrowUp') next = el.scrollTop - page * 0.25
+  else if (e.key === 'PageDown') next = el.scrollTop + page
+  else if (e.key === 'PageUp') next = el.scrollTop - page
+  else if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = total
+  if (next === null) return
+  e.preventDefault()
+  scrollToPosition(Math.max(0, Math.min(total - page, next)), 'correction')
 }
 
 const renderedGroups = computed(() => {
@@ -876,6 +989,7 @@ watch(() => props.lines.length, (n) => {
 function onScroll() {
   if (!scrollEl.value) return
   const top = scrollEl.value.scrollTop
+  syncViewMetrics()
   // A pending restore is the position the reader was last at. As soon as
   // they move away from it, they have taken over and the restore stops
   // replaying.
@@ -1088,10 +1202,12 @@ onMounted(() => {
   // because a height the model has never seen is exactly the blind spot
   // that made the spacers lie.
   resizeObserver = new ResizeObserver(() => {
+    syncViewMetrics()
     scheduleSettle(captureAnchor())
   })
   // Now that the scroller exists, the window can be computed properly.
   rebuildOffsets()
+  syncViewMetrics()
   recomputeVirtualRange()
   observeRenderedGroups()
   // Followers land on the newest line; readers resume their saved position
@@ -1335,6 +1451,10 @@ function sevBadgeClass(s: string): string {
 }
 function sevBadgeText(s: string): string {
   return SEV_BADGE_TEXT[s.toLowerCase()] ?? '?'
+}
+/** True for a line the classifier could not place — no severity to compare. */
+function isUnknownSeverity(s: string): boolean {
+  return s.toLowerCase() === 'unknown'
 }
 
 // === Local timezone HH:MM:SS (hover shows UTC + offset) ===
@@ -2041,10 +2161,11 @@ const helpRows = computed(() => [
       affordance that tells them how much they missed was the one they
       could not see.
     -->
-    <div class="relative flex-1 min-h-0">
+    <div class="relative flex-1 min-h-0 flex">
     <div
+      id="spotlight-log-scroll"
       ref="scrollEl"
-      class="log-scroll h-full overflow-auto bg-background"
+      class="log-scroll h-full flex-1 min-w-0 overflow-auto bg-background"
       role="log"
       aria-live="off"
       :aria-label="t('log.outputLabel')"
@@ -2161,7 +2282,22 @@ const helpRows = computed(() => [
                 {{ fmtLocalTime(group.lines[0].raw.timestamp) }}
               </span>
               <!-- Col 2: severity badge (sticky) -->
-              <span :class="cn('max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center justify-center font-mono tracking-wide whitespace-nowrap', sevBadgeClass(group.lines[0].raw.severity))">{{ sevBadgeText(group.lines[0].raw.severity) }}</span>
+              <span
+                :class="cn('max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center justify-center font-mono tracking-wide whitespace-nowrap', sevBadgeClass(group.lines[0].raw.severity))"
+                :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
+              >
+                <!--
+                  ponytail: 未识别的行原来印一个「?」。316 行的 ? 列比 17 个 ERROR
+                  还抢眼，而它说的恰恰是「这行没有级别可看」——不该出声。换成一颗
+                  暗点：还认得出「这行没级别」，但它不再跟 ERROR 抢眼睛。
+                -->
+                <span
+                  v-if="isUnknownSeverity(group.lines[0].raw.severity)"
+                  class="h-1 w-1 rounded-full bg-muted-foreground/40"
+                  aria-hidden="true"
+                />
+                <template v-else>{{ sevBadgeText(group.lines[0].raw.severity) }}</template>
+              </span>
               <!-- Col 3: content (inline-prefix chips + ANSI-colored text + truncate toggle) -->
               <div class="flex items-baseline gap-2 min-w-0">
                 <span
@@ -2252,7 +2388,22 @@ const helpRows = computed(() => [
               >
                 {{ fmtLocalTime(group.lines[0].raw.timestamp) }}
               </span>
-              <span :class="cn('max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center justify-center font-mono tracking-wide whitespace-nowrap', sevBadgeClass(group.lines[0].raw.severity))">{{ sevBadgeText(group.lines[0].raw.severity) }}</span>
+              <span
+                :class="cn('max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center justify-center font-mono tracking-wide whitespace-nowrap', sevBadgeClass(group.lines[0].raw.severity))"
+                :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
+              >
+                <!--
+                  ponytail: 未识别的行原来印一个「?」。316 行的 ? 列比 17 个 ERROR
+                  还抢眼，而它说的恰恰是「这行没有级别可看」——不该出声。换成一颗
+                  暗点：还认得出「这行没级别」，但它不再跟 ERROR 抢眼睛。
+                -->
+                <span
+                  v-if="isUnknownSeverity(group.lines[0].raw.severity)"
+                  class="h-1 w-1 rounded-full bg-muted-foreground/40"
+                  aria-hidden="true"
+                />
+                <template v-else>{{ sevBadgeText(group.lines[0].raw.severity) }}</template>
+              </span>
               <div class="flex items-baseline gap-2 min-w-0">
                 <span
                   v-if="group.lines[0].raw.container && group.lines[0].raw.container !== '—'"
@@ -2351,6 +2502,41 @@ const helpRows = computed(() => [
         <div :style="{ height: padBottom + 'px' }" aria-hidden="true" />
       </div>
     </div>
+
+    <!--
+      严重度分布条：这一屏 491 行里，17 个 ERROR 散在哪里。
+      刻度位置来自 offsetsBuf —— 与滚动位置同一套像素坐标，所以点击跳转是精确的。
+      只在内容真的需要滚动时出现：能一屏看完的日志不需要它。
+    -->
+    <div
+      v-if="showStrip"
+      class="relative w-3.5 shrink-0 select-none cursor-pointer group"
+      role="slider"
+      aria-orientation="vertical"
+      :aria-valuenow="Math.round(viewTop)"
+      :aria-valuemin="0"
+      :aria-valuemax="Math.round(severityStrip.total)"
+      :aria-label="t('log.severityMapLabel')"
+      :title="t('log.severityMapTitle')"
+      tabindex="0"
+      @pointerdown="onStripPointerDown"
+      @pointermove="onStripPointerMove"
+      @pointerup="onStripPointerUp"
+      @pointercancel="onStripPointerUp"
+      @keydown="onStripKey"
+    >
+      <!-- 轨道：整条流都在，所以是一条贯穿的淡线，而不是每个刻度都画底。 -->
+      <span class="absolute inset-y-1 right-1 w-px bg-border/70" aria-hidden="true" />
+      <span
+        v-for="(m, i) in severityStrip.marks"
+        :key="i"
+        class="absolute right-0.5 w-2.5 rounded-full"
+        :class="m.kind === 'error' ? 'bg-error' : 'bg-warning/80'"
+        :style="{ top: m.top + '%', height: '2px' }"
+        aria-hidden="true"
+      />
+    </div>
+
       <!-- "N new" pill when auto-follow is off and new lines arrived -->
       <button
         v-if="!autoFollow && (unreadCount ?? 0) > 0"

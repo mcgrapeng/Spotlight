@@ -201,7 +201,10 @@ const phaseSlices = computed<PhaseSlice[]>(() => {
     { key: 'pending', label: t('phase.Pending'), value: c.pending, color: 'hsl(var(--muted-foreground) / 0.35)' },
     { key: 'failed', label: t('phase.Failed'), value: c.failed, color: 'hsl(var(--error))' },
     // Succeeded 比 Pending 更淡一级：两级灰在同一根条上要分得开。
-    { key: 'succeeded', label: t('phase.Succeeded'), value: c.succeeded, color: 'hsl(var(--border))' },
+    // 实测暗色（主主题）：底槽 rgb(39,39,42)、--border rgb(49,49,53) ——
+    // 只差 10/255，等于没画。换成 --muted-foreground 的 18%：两级灰与底槽
+    // 在两个主题下都是等距三级（暗 39 / 61 / 82，亮 244 / 215 / 187）。
+    { key: 'succeeded', label: t('phase.Succeeded'), value: c.succeeded, color: 'hsl(var(--muted-foreground) / 0.18)' },
   ]
 })
 

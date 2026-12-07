@@ -274,4 +274,4 @@ def favorite_uc(session: AsyncSession = Depends(get_session)) -> FavoriteUseCase
 
 
 def ai_uc(ai: LiteLLMAIRepository = Depends(ai_repo)) -> AIUseCases:
-    return AIUseCases(ai)
+    return AIUseCases(ai, allow_insecure_api_base=get_settings().ai_allow_insecure_api_base)

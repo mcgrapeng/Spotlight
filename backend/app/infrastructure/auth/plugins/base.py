@@ -10,8 +10,12 @@ from typing import Mapping, Protocol
 class FormField:
     name: str
     label: str
-    type: str = "text"          # "text" | "password" | "otp"
+    # "text" | "password" | "otp" | "textarea" | "checkbox"
+    type: str = "text"
     required: bool = True
+    #: One line under the label, for fields whose shape is not obvious from
+    #: the label alone ("三选一" forms). Empty means the frontend shows none.
+    hint: str = ""
 
 
 @dataclass(frozen=True)

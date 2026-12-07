@@ -31,6 +31,7 @@ vi.mock('@/api/endpoints', () => ({
 }))
 
 import DashboardView from '../DashboardView.vue'
+import PhaseBar from '@/components/common/PhaseBar.vue'
 import { getI18n } from '@/i18n'
 import { podsApi } from '@/api/endpoints'
 
@@ -123,16 +124,21 @@ describe('DashboardView hero', () => {
     // ponytail: 阶段条上「已成功」那一段之前用的是 --muted，而底槽就是
     // bg-muted —— 画出来和底槽一个颜色，等于没画，而 aria-label 里还报着
     // 「Succeeded 12」。
+    //
+    // 颜色读 PhaseBar 的 slices prop，不读 style 属性：jsdom 的 CSS 解析器
+    // 不认 `hsl(var(--x) / 0.35)` 这种现代写法，会把整条声明丢掉 —— 于是
+    // pending 那一段在这个测试里一直是「看不见」的（改之前只数到 2 段，
+    // 换成同款写法的 succeeded 再少一段，测试就红了）。slices 是模板
+    // :style 的唯一来源，读它才是读「画什么」。
     const wrapper = mountDashboard()
     await flushPromises()
     const bar = wrapper.find('[role="img"]')
     const track = bar.classes().find((c) => c.startsWith('bg-'))
-    const segments = bar.findAll('[style*="background"]').map((el) =>
-      (el.attributes('style') ?? '').match(/background:\s*([^;]+)/)?.[1]?.trim(),
-    )
-    expect(segments.length).toBeGreaterThan(1)
-    expect(segments).not.toContain('hsl(var(--muted))')
-    expect(new Set(segments).size).toBe(segments.length)
+    const colors = (wrapper.findComponent(PhaseBar).props('slices') as { color: string }[])
+      .map((s) => s.color)
+    expect(colors.length).toBeGreaterThan(1)
+    expect(colors).not.toContain('hsl(var(--muted))')
+    expect(new Set(colors).size).toBe(colors.length)
     expect(track).toBe('bg-muted')
   })
 

@@ -41,9 +41,25 @@ class LoginOut(BaseModel):
 
 
 class ClusterSelectIn(BaseModel):
-    """Pick a K8s cluster to log into. Whitelisted to alphanumeric + . _ -."""
+    """Pick a K8s cluster to log into.
 
-    cluster: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
+    The name is whatever the active plugin lists. Teleport reports Kubernetes
+    cluster names; the token plugin reports kubeconfig **context** names — and
+    kubectl's default context name is `user@cluster`, EKS contexts are ARNs
+    (`arn:aws:eks:…:cluster/name`). A whitelist of `A-Za-z0-9._-` rejected every
+    one of those, so direct mode could log in and then never select a cluster:
+    422 here, and every data route answering 409 「尚未选择集群」.
+
+    What must still stay out: whitespace and control characters (the name is
+    logged and handed to a subprocess as an argument), and a leading `-`,
+    which `tsh kube login <name>` would read as an option.
+    """
+
+    cluster: str = Field(
+        min_length=1,
+        max_length=253,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._@:/-]*$",
+    )
 
 
 class ProviderFieldOut(BaseModel):
@@ -53,6 +69,7 @@ class ProviderFieldOut(BaseModel):
     label: str
     type: str
     required: bool = True
+    hint: str = ""
 
 
 class ProviderInfoOut(BaseModel):

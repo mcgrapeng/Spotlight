@@ -55,7 +55,7 @@ class AIProviderConfig:
     enabled: bool = True
     extra: dict[str, str] = field(default_factory=dict)
 
-    def validate(self) -> None:
+    def validate(self, *, allow_insecure_api_base: bool = False) -> None:
         if not self.name:
             raise ValueError("name required")
         if not self.provider:
@@ -71,7 +71,7 @@ class AIProviderConfig:
         if self.max_tokens > MAX_TOKENS_CEILING:
             raise ValueError(f"max_tokens must be at most {MAX_TOKENS_CEILING}")
         if self.api_base:
-            _validate_api_base(self.api_base)
+            _validate_api_base(self.api_base, allow_insecure=allow_insecure_api_base)
         if self.extra:
             _validate_extra(self.extra)
 
@@ -117,13 +117,17 @@ class DashboardSnapshot:
 from app.domain.value_objects.primitives import ResourceRef  # noqa: E402
 
 
-def _validate_api_base(api_base: str) -> None:
+def _validate_api_base(api_base: str, *, allow_insecure: bool = False) -> None:
     """Reject an api_base that would ship the API key over plain HTTP.
 
     The api_base is the address the provider's key and the cluster's log
     content are posted to. Plain HTTP to a remote host hands both to
     whoever is on the wire, so only a loopback address may skip TLS —
     that is how a local Ollama is reached.
+
+    `allow_insecure` is an operator's explicit opt-in for a model that has
+    no TLS listener at all (a vLLM on a lab IP). It is deliberately not the
+    default: the key and the log content then travel in cleartext.
     """
     parsed = urlparse(api_base)
     host = (parsed.hostname or "").lower()
@@ -132,6 +136,8 @@ def _validate_api_base(api_base: str) -> None:
     if parsed.scheme == "https":
         return
     if parsed.scheme == "http" and host in _LOOPBACK_HOSTS:
+        return
+    if parsed.scheme == "http" and allow_insecure:
         return
     raise ValueError(
         "api_base must use https:// (http:// is allowed only for "

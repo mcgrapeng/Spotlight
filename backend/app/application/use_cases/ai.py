@@ -33,8 +33,12 @@ def _is_placeholder_key(key: str) -> bool:
 
 
 class AIUseCases:
-    def __init__(self, repo: AIRepositoryPort):
+    def __init__(self, repo: AIRepositoryPort, *, allow_insecure_api_base: bool = False):
         self._repo = repo
+        # An operator's explicit opt-in for a model with no TLS listener. The
+        # policy lives in the composition root, not here: the use case only
+        # carries it to the entity, which owns the rule.
+        self._allow_insecure_api_base = allow_insecure_api_base
 
     async def list_providers(self) -> list[AIProviderConfig]:
         """Return ALL providers (including disabled) so the UI can manage them."""
@@ -72,7 +76,7 @@ class AIUseCases:
                         )
                 elif stored.provider == cfg.provider:
                     cfg = replace(cfg, api_key=stored.api_key)
-        cfg.validate()
+        cfg.validate(allow_insecure_api_base=self._allow_insecure_api_base)
         if cfg.enabled and not await self._can_enable(cfg.id):
             raise SingleActiveProviderError(
                 "已有启用的 AI 模型，请先禁用后再切换（系统限制同时只可启用一个模型）。"

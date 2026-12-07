@@ -139,6 +139,7 @@ async def status(
             fields=[
                 ProviderFieldOut(
                     name=f.name, label=f.label, type=f.type, required=f.required,
+                    hint=f.hint,
                 )
                 for f in plugin.form_fields()
             ],

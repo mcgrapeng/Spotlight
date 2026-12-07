@@ -296,6 +296,22 @@
   .dur-fast { transition-duration: var(--dur-fast); }
   .dur-base { transition-duration: var(--dur-base); }
 
+  /* 横向滚动条显式声明：macOS 的 overlay 滚动条默认隐藏，而实测
+     scrollbar-width: thin 并不能让 Chromium 放弃 overlay（offsetWidth 仍等于
+     clientWidth）。所以它只是给会尊重它的浏览器用；真正的溢出提示是
+     PodListView 里那条按需出现的右侧渐变。 */
+  .scroll-x-hint {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+
+  /* 日志面板的浏览器默认面：选区。滚动条两条都留着 —— 纵向那条负责「我在
+     哪」，横向那条是 nowrap 模式下长行的唯一提示；右侧的严重度分布条只做
+     原生滚动条做不到的事（哪里有 ERROR），不重复位置指示。 */
+  .log-scroll ::selection {
+    background: hsl(var(--foreground) / 0.16);
+  }
+
   /* ponytail: 浮层的 enter/exit 动画此前落在 CSS initial 的 `ease` 上。
      tailwindcss-animate 的 .animate-in / .animate-out 只设了 animation-name
      和 animation-duration，timing function 没设 —— 于是这个产品里最大的

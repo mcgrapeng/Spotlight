@@ -91,6 +91,25 @@ async def lifespan(_: FastAPI):
     except Exception as e:  # noqa: BLE001 — a seeding failure must not stop the app
         log.warning("permissions.seed_failed", error=str(e))
     reaper = asyncio.create_task(_session_reaper())
+    # Warm litellm once, here — not on the first AI request.
+    #
+    # litellm installs a logging filter that imports more of itself from a
+    # background thread. Imported inside a request, that thread can find a
+    # half-initialised `litellm` in sys.modules and raise KeyError: 'litellm',
+    # and the request thread can then deadlock on the import lock: the whole
+    # console stops answering /healthz, not just the AI call. Warming it during
+    # startup moves that window to a moment when nothing else is importing, and
+    # it happens after the settings object exists, so litellm's pydantic v1
+    # surface cannot interfere with it (the reason the provider imports it
+    # lazily in the first place).
+    #
+    # Guarded on purpose: an unusable litellm must not stop the console from
+    # booting. An operator who cannot reach their model still needs their logs.
+    try:
+        import litellm  # noqa: F401
+        log.info("ai.litellm.warm")
+    except Exception as e:  # noqa: BLE001 — an import failure is one outcome
+        log.warning("ai.litellm.unavailable", error=str(e)[:200])
     try:
         yield
     finally:

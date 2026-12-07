@@ -56,6 +56,16 @@ class Settings(BaseSettings):
     # 活跃认证插件 id（见 infrastructure/auth/plugins/REGISTRY）。空 = 开发开放模式。
     auth_provider: str = ""
 
+    # `credentials` 插件：用户自己填 API Server 地址。默认只收 https ——
+    # 明文 http 会把 Bearer Token / 账号密码裸奔在链路上，只在隔离的实验环境
+    # 才显式打开。
+    credentials_allow_http: bool = False
+
+    # AI provider 的 api_base 默认必须是 https（loopback 除外）。打开这个开关
+    # 等于接受「API key 和日志原文明文过网」—— 只在模型前面确实没有 TLS 监听
+    # 的实验环境用。
+    ai_allow_insecure_api_base: bool = False
+
     # Comma-separated usernames that always resolve to the admin role.
     # This is the bootstrap: without it the first deployment would have
     # nobody able to grant the admin role to anybody.

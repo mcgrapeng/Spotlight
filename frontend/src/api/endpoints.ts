@@ -13,8 +13,11 @@ const ctx = (c?: string | null) => ({ params: { context: c || undefined } })
 export interface ProviderField {
   name: string
   label: string
-  type: string      // "text" | "password" | "otp"
+  type: string      // "text" | "password" | "otp" | "textarea" | "checkbox"
   required: boolean
+  /** One line under the label. The backend sends its own wording; the login
+   * page prefers `login.fieldHint.<name>` and falls back to this. */
+  hint?: string
 }
 export interface ProviderInfo {
   id: string

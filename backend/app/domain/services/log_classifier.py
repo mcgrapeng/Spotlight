@@ -44,6 +44,21 @@ _LEADING_LEVEL: dict[str, LogSeverity] = {
 }
 
 
+# Emoji level markers (MCP / agent logs write "…07:43:31.102Z ℹ️ message"):
+# an explicit signal that sits after the timestamp, so a leading-level regex
+# never sees it and the line falls through to UNKNOWN. It beats in-content
+# keywords — a line marked ⚠️ is a warning even if its text says "error" —
+# but not a leading level word, which is the app's own marker.
+# Longer keys first: "⚠️" is U+26A0 U+FE0F and must win over bare U+26A0.
+_EMOJI_LEVEL: dict[str, LogSeverity] = {
+    "🔴": LogSeverity.ERROR, "❌": LogSeverity.ERROR, "🛑": LogSeverity.ERROR,
+    "🟡": LogSeverity.WARN, "⚠️": LogSeverity.WARN, "⚠": LogSeverity.WARN,
+    "🔵": LogSeverity.INFO, "ℹ️": LogSeverity.INFO, "ℹ": LogSeverity.INFO,
+    "🟢": LogSeverity.INFO,
+}
+_EMOJI_RE = re.compile("|".join(map(re.escape, _EMOJI_LEVEL)))
+
+
 # Each rule: (severity, compiled_pattern). Order matters — first match wins.
 # Patterns are intentionally specific (word-bounded, case-insensitive) to avoid
 # matching "informational" → INFO; and "error_count" → ERROR. We require a
@@ -88,6 +103,13 @@ class LogSeverityClassifier:
         # First pass: short-circuit on the most urgent levels to keep hot-path cheap
         if "FATAL" in line or "panic" in line.lower():
             return LogSeverity.FATAL if "FATAL" in line else LogSeverity.CRITICAL
+        # Emoji marker before the keyword rules — see _EMOJI_LEVEL.
+        # shortcut: searched anywhere in the line, not anchored after the
+        # timestamp; an emoji quoted mid-message outranks the message's own
+        # keywords. Anchor it if a log format starts quoting these glyphs.
+        emoji = _EMOJI_RE.search(line)
+        if emoji:
+            return _EMOJI_LEVEL[emoji.group(0)]
         for severity, pattern in _RULES:
             if pattern.search(line):
                 return severity

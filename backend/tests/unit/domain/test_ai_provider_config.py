@@ -49,6 +49,28 @@ def test_a_provider_without_an_api_base_is_fine():
     _cfg(api_base="").validate()
 
 
+def test_operator_opt_in_allows_plain_http_to_a_remote_host():
+    """A vLLM on a lab IP with no TLS listener.
+
+    The opt-in is explicit and per-deployment: without it the rule above
+    still rejects the same address. It trades the key and the log content
+    travelling in cleartext for being able to reach the model at all.
+    """
+    _cfg(api_base="http://101.237.37.116:7383/v1").validate(allow_insecure_api_base=True)
+    with pytest.raises(ValueError):
+        _cfg(api_base="http://101.237.37.116:7383/v1").validate()
+
+
+def test_opt_in_does_not_weaken_the_other_rules():
+    """The flag only relaxes the scheme check, nothing else."""
+    with pytest.raises(ValueError):
+        _cfg(api_base="ftp://api.openai.com/v1").validate(allow_insecure_api_base=True)
+    with pytest.raises(ValueError):
+        _cfg(api_base="api.openai.com/v1").validate(allow_insecure_api_base=True)
+    with pytest.raises(ValueError):
+        _cfg(extra={"api_base": "x"}).validate(allow_insecure_api_base=True)
+
+
 def test_extra_may_not_override_the_validated_fields():
     # `extra` is merged into the call kwargs LAST, so a key here can
     # override the validated api_base — and with it the address the API

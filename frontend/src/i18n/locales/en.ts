@@ -29,6 +29,16 @@ export default {
       token: 'Access token',
       password: 'Password',
       otp: 'MFA one-time code (6-digit TOTP)',
+      kubeconfig: 'kubeconfig',
+      server: 'API Server URL',
+      bearer_token: 'Bearer token',
+      cluster_user: 'Cluster username',
+      cluster_password: 'Cluster password',
+      insecure: 'Skip TLS certificate verification',
+    },
+    fieldHint: {
+      kubeconfig: 'Pick one: paste a full kubeconfig; or API Server + token; or API Server + username and password',
+      insecure: 'Only for clusters with self-signed certificates',
     },
   },
   dashboard: {
@@ -641,6 +651,9 @@ export default {
     // ponytail: see the zh-CN note — unclassified lines get their own bucket.
     severityUnknown: 'Unclassified',
     severityUnknownLines: 'Unclassified · {count} lines',
+    severityUnknownRow: 'This line has no recognisable level',
+    severityMapLabel: 'Log position and severity map',
+    severityMapTitle: 'Severity map · click or drag to jump, arrow keys to scroll',
     // ponytail: the container row is a filter, not a tab list. It used
     // role="tablist" / role="tab" with no tabpanel and no arrow-key
     // navigation, so a screen reader announced a tab. It is a group of

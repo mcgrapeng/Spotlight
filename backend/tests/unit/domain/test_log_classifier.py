@@ -115,3 +115,36 @@ def test_ansi_coloured_lines_classify(clf, line, expected):
     # Regression: SGR bytes used to sit between the \b boundary and the
     # keyword ("...m debug"), so coloured lines all fell through to UNKNOWN.
     assert clf.classify(line) is expected
+
+
+# ── Emoji level markers (MCP / agent logs) ──────────────────────────────────
+@pytest.mark.parametrize("line,expected", [
+    # Real shape: the marker sits after an ISO timestamp, so _LEADING_RE never
+    # sees a level word and every line used to classify as UNKNOWN.
+    ("2026-12-06T07:43:31.102Z ℹ️ HTTP Streamable Server response closed", LogSeverity.INFO),
+    ("2026-12-06T07:43:31.105Z ⚠️ disk almost full", LogSeverity.WARN),
+    ("2026-12-06T07:43:31.106Z ❌ request failed", LogSeverity.ERROR),
+    ("2026-12-06T07:43:31.107Z 🔴 upstream unreachable", LogSeverity.ERROR),
+    ("2026-12-06T07:43:31.108Z 🟡 retrying in 5s", LogSeverity.WARN),
+    ("2026-12-06T07:43:31.109Z 🟢 ready", LogSeverity.INFO),
+    # Bare code points without the U+FE0F variation selector.
+    ("07:43:31 ⚠ disk almost full", LogSeverity.WARN),
+    ("07:43:31 ℹ response closed", LogSeverity.INFO),
+])
+def test_emoji_markers_classify(clf, line, expected):
+    assert clf.classify(line) is expected
+
+
+def test_emoji_beats_content_keyword(clf):
+    # An explicit marker outranks the words in the message: this is a warning
+    # line that happens to mention an error, not an error line.
+    assert clf.classify("⚠️ request error, retrying") is LogSeverity.WARN
+
+
+def test_leading_level_word_beats_emoji(clf):
+    # The app's own leading marker is still the most authoritative signal.
+    assert clf.classify("INFO ⚠️ disk almost full") is LogSeverity.INFO
+
+
+def test_emoji_after_ansi_strip(clf):
+    assert clf.classify("\x1b[32mℹ️\x1b[39m response closed") is LogSeverity.INFO

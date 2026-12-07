@@ -276,7 +276,10 @@ async def ask_stream(
             log.error("ai.ask.stream.failed", error=str(exc))
             yield {
                 "event": "error",
-                "data": json.dumps({"detail": "the model call failed — see the server log"}, ensure_ascii=False),
+                "data": json.dumps(
+                    {"detail": "模型调用失败，请检查模型地址与网络后重试（详情见服务端日志）"},
+                    ensure_ascii=False,
+                ),
             }
         yield {"event": "done", "data": "[DONE]"}
 
