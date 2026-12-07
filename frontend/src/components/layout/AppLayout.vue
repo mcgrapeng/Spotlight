@@ -28,12 +28,17 @@ const bleed = computed(() => route.name === 'pod-detail')
 const collapsed = ref(true)
 const mobileOpen = ref(false)
 const isMobile = useMediaQuery('(max-width: 767px)')
-const SIDEBAR_COLLAPSED_KEY = STORAGE_KEYS.appSidebarCollapsed
+const SIDEBAR_PINNED_KEY = STORAGE_KEYS.appSidebarPinned
 const mainEl = ref<HTMLElement | null>(null)
 
+// ponytail: 只认「钉住」，不认旧世界的「展开」。
+//
+// 第一版把默认值改成折叠、却继续读旧的 `spotlight-sidebar-collapsed` —— 而
+// 任何碰过那个开关的浏览器里都躺着 `false`，于是默认态在真机上从来没生效过
+// （用户看到的和改之前一模一样）。存「我要宽面板」而不是「我不要窄的」，旧值
+// 自然落空：新键不存在 = 轨。
 onMounted(() => {
-  const stored = localStorage.getItem(SIDEBAR_COLLAPSED_KEY)
-  if (stored !== null) collapsed.value = stored === 'true'
+  collapsed.value = localStorage.getItem(SIDEBAR_PINNED_KEY) !== 'true'
 })
 
 // ponytail: 换页之后把焦点交给主内容。
@@ -49,7 +54,8 @@ watch(
 
 function toggleCollapsed() {
   collapsed.value = !collapsed.value
-  localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed.value))
+  // 存的是「钉住了吗」：true = 宽面板常驻，false / 不存在 = 轨。
+  localStorage.setItem(SIDEBAR_PINNED_KEY, String(!collapsed.value))
 }
 
 useKeyboardShortcuts(() => [
