@@ -560,10 +560,19 @@ const recentActivity = computed(() => {
             {{ t('dashboard.recentActivityEmpty') }}
           </div>
           <ol v-else class="space-y-1.5">
+            <!--
+              ponytail: 窄屏上 Pod 名换到第二行。
+
+              390 宽时这一行放不下：FailedToRetrieveImagePullSecret 这样的
+              长 reason 有 237px，加上格子 + 时间就已经顶出卡片 4px，Pod 名
+              一列被挤到 0。芯片在窄屏封顶 180px（弹层和 title 里仍是全文），
+              Pod 名整行落到下面，缩进 108px 对齐芯片左沿 —— 20 格子 + 12
+              间距 + 64 时间 + 12 间距。sm 以上一切照旧。
+            -->
             <li
               v-for="(item, i) in recentActivity"
               :key="i"
-              class="flex items-start gap-3 text-sm py-1"
+              class="flex flex-wrap items-start gap-x-3 gap-y-1 text-sm py-1"
             >
               <span
                 class="shrink-0 w-5 flex justify-center pt-1.5"
@@ -586,9 +595,9 @@ const recentActivity = computed(() => {
                 :context="item.pod"
                 size="xs"
                 tone="neutral"
-                class="shrink-0 font-mono text-foreground"
+                class="shrink-0 max-w-[180px] sm:max-w-none truncate font-mono text-foreground"
               />
-              <span class="flex-1 min-w-0 truncate font-mono text-xs">{{ item.pod }}</span>
+              <span class="w-full sm:w-auto sm:flex-1 min-w-0 truncate font-mono text-xs max-sm:pl-[108px]">{{ item.pod }}</span>
             </li>
           </ol>
         </CardContent>
