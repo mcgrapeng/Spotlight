@@ -570,7 +570,7 @@ export default {
     aboutApp: '应用',
     aboutTheme: '模式',
     aboutStorage: '存储',
-    aboutStorageValue: '侧边栏折叠 + 当前集群 / namespace（localStorage）',
+    aboutStorageValue: '主题 / 语言 / 当前集群 / namespace / 行密度（localStorage）',
     logoutConfirmTitle: '确认登出？',
     logoutConfirmBody: '登出后会回到登录页，本地会话将被清除。',
     cancel: '取消',

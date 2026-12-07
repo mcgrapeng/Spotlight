@@ -556,7 +556,7 @@ export default {
     aboutApp: 'App',
     aboutTheme: 'Theme',
     aboutStorage: 'Storage',
-    aboutStorageValue: 'Sidebar collapse + current cluster / namespace (localStorage)',
+    aboutStorageValue: 'Theme / language / current cluster / namespace / row density (localStorage)',
     logoutConfirmTitle: 'Sign out?',
     logoutConfirmBody: 'You will be returned to the sign-in page and the local session will be cleared.',
     cancel: 'Cancel',

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ArrowLeft, RefreshCw, Bot, AlertCircle, AlertTriangle, Clock, Star, Search } from '@lucide/vue'
+import { ArrowLeft, RefreshCw, Bot, Clock, Star, Search } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { podsApi, eventsApi, favoritesApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
@@ -19,7 +19,6 @@ import { useAiStore } from '@/stores/ai'
 import LoadingState from '@/components/common/LoadingState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import StatusChip from '@/components/common/StatusChip.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
 import { workloadPrefix } from '@/lib/podName'
 import { cn } from '@/lib/utils'
@@ -491,19 +490,23 @@ function searchByName() {
                 :key="ev.name"
                 class="flex items-start gap-3 p-3 rounded-card border border-border bg-card"
               >
-                <component
-                  :is="ev.type === 'Warning' ? AlertTriangle : AlertCircle"
-                  :size="14"
-                  :stroke-width="1.75"
-                  :class="cn('shrink-0 mt-0.5', ev.type === 'Warning' ? 'text-warning' : 'text-muted-foreground')"
+                <!--
+                  和事件页同一条规则：严重度只有一个指示器 —— 实心格子 + 词。
+                  原来是 14px 三角图标 + 一枚胶囊，同一件事说两遍。
+                -->
+                <span
+                  class="acuity-cell mt-1"
+                  :class="ev.type === 'Warning' ? 'bg-warning' : 'bg-muted-foreground/40'"
+                  aria-hidden="true"
                 />
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-2 flex-wrap text-sm">
-                    <StatusChip
-                      :tone="ev.type === 'Warning' ? 'warning' : 'neutral'"
-                      :label="t(`eventType.${ev.type}`, ev.type)"
-                      size="xs"
-                    />
+                    <span
+                      :class="cn(
+                        'text-xs font-medium',
+                        ev.type === 'Warning' ? 'text-warning' : 'text-muted-foreground',
+                      )"
+                    >{{ t(`eventType.${ev.type}`, ev.type) }}</span>
                     <ReasonChip
                       :term="ev.reason"
                       :context="ev.involved_name"
@@ -529,7 +532,7 @@ function searchByName() {
           <TabsContent value="details" class="flex-1 min-h-0 overflow-y-auto">
             <Card class="p-0">
               <CardContent class="p-4">
-                <h2 class="text-sm font-semibold mb-3">{{ t('pod.containers', { count: pod.containers.length }) }}</h2>
+                <h2 class="text-base font-semibold mb-3">{{ t('pod.containers', { count: pod.containers.length }) }}</h2>
                 <div class="space-y-2">
                   <div
                     v-for="c in pod.containers"

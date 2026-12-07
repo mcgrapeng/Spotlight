@@ -544,7 +544,7 @@ const recentActivity = computed(() => {
       <!-- Recent activity -->
       <Card class="p-0">
         <CardContent class="p-4">
-          <h2 class="text-sm font-semibold mb-3 flex items-center gap-2">
+          <h2 class="text-base font-semibold mb-3 flex items-center gap-2">
             <Activity :size="16" :stroke-width="1.75" />
             {{ t('dashboard.recentActivity') }}
             <span class="text-xs text-muted-foreground ml-auto">{{ t('dashboard.recentActivityWindow') }}</span>
@@ -596,7 +596,7 @@ const recentActivity = computed(() => {
       <!-- Top noisy (1/3 width on lg) -->
       <Card class="p-0">
         <CardContent class="p-4">
-          <h2 class="text-sm font-semibold mb-3 flex items-center gap-2">
+          <h2 class="text-base font-semibold mb-3 flex items-center gap-2">
             <AlertTriangle :size="16" :stroke-width="1.75" />
             {{ t('dashboard.frequentRestarts') }}
           </h2>

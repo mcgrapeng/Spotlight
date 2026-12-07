@@ -2002,11 +2002,14 @@ const helpRows = computed(() => [
         </button>
       </div>
       <!--
-        ponytail: 四个值班时会按的动作收成**一组**（跟密度切换同范式：
-        一个外框 + 中间的分隔线），不再是四个各自描边的孤立方块。
-        之前它们和后面的「⋯」「?」混在一排里，读者分不清哪个是动作、
-        哪个是菜单 —— 现在一组动作是一个控件，两颗独立按钮是另两件事。
-        每个动作也补了 title：悬停能知道是暂停还是跟随（图标本身不说明）。
+        ponytail: 工具栏右侧原来是一排 6 个同权重的图标。
+
+        暂停 / 跟随是**状态**（流在跑吗、跟不跟），值班时真会按；复制 / 下载
+        是**导出**，一周用一次。四个图标并排时读者分不清哪个是日常、哪个是
+        偶尔，而 14px 的图标本身不说明任何事（悬停才有 title）。
+
+        现在常驻的只有那两个状态开关，合成一枚两段控件；导出进「⋯」菜单，
+        那里每一项都有文字。
       -->
       <div class="inline-flex items-center rounded-md border border-input overflow-hidden">
         <Button
@@ -2026,41 +2029,18 @@ const helpRows = computed(() => [
           @click="toggleAutoFollow"
           :aria-label="autoFollow ? t('log.followOffLabel') : t('log.followOnLabel')"
           :title="autoFollow ? t('log.followOffLabel') : t('log.followOnLabel')"
-          :class="cn('rounded-none border-r border-input/60', !autoFollow && (unreadCount ?? 0) > 0 && 'text-warning')"
+          :class="cn('rounded-none', !autoFollow && (unreadCount ?? 0) > 0 && 'text-warning')"
         >
           <ChevronDown v-if="autoFollow" :size="14" :stroke-width="1.75" />
           <ChevronUp v-else :size="14" :stroke-width="1.75" />
         </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          :disabled="!displayedLines.length"
-          @click="copyAll"
-          :aria-label="t('log.copyAllLabel')"
-          :title="t('log.copyAllLabel')"
-          class="rounded-none border-r border-input/60"
-        >
-          <Copy :size="14" :stroke-width="1.75" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          :disabled="!filtered.length"
-          @click="downloadLogs"
-          :aria-label="t('log.downloadLabel')"
-          :title="t('log.downloadLabel')"
-          class="rounded-none"
-        >
-          <Download :size="14" :stroke-width="1.75" />
-        </Button>
       </div>
       <!--
-        ponytail: 工具栏收成「三个动作 + 一个溢出菜单」。
+        ponytail: 工具栏收成「两个状态 + 一个溢出菜单 + 一个帮助」。
         之前是九个同权重的图标按钮：凌晨三点没人记得住 ChevronUp 是「跟随」，
         而清空屏幕的 X 和搜索框里的清除 X 是同一个字形。两个意思不同的 X
         并排放在一排图标里，是这个面板最难读的地方。
-        现在常驻的是值班时真的会按的四个（暂停、跟随、复制、下载），
-        加上一个 ? 帮助；搜索历史、换行、清屏进「⋯」菜单，每一项都带文字。
+        搜索历史、导出、换行、清屏进「⋯」菜单，每一项都带文字。
       -->
       <Popover v-model:open="moreOpen">
         <PopoverTrigger as-child>
@@ -2092,6 +2072,26 @@ const helpRows = computed(() => [
                 {{ t('log.searchHistoryClearAll') }}
               </Button>
             </div>
+          </div>
+          <div class="border-t border-border p-1">
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
+              :disabled="!displayedLines.length"
+              @click="moreOpen = false; copyAll()"
+            >
+              <Copy :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
+              <span class="flex-1">{{ t('log.copyAllLabel') }}</span>
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
+              :disabled="!filtered.length"
+              @click="moreOpen = false; downloadLogs()"
+            >
+              <Download :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
+              <span class="flex-1">{{ t('log.downloadLabel') }}</span>
+            </button>
           </div>
           <div class="border-t border-border p-1">
             <button

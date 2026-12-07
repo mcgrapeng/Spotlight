@@ -78,7 +78,7 @@ function confirmLogout() {
               <component :is="item.icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
             </span>
             <div class="flex-1 min-w-0">
-              <div class="text-sm font-medium text-foreground">{{ item.title }}</div>
+              <div class="text-base font-medium text-foreground">{{ item.title }}</div>
               <div class="mt-0.5 text-xs text-muted-foreground">{{ item.desc }}</div>
             </div>
             <ChevronRight :size="16" :stroke-width="1.75" class="text-muted-foreground shrink-0" aria-hidden="true" />
@@ -139,7 +139,7 @@ function confirmLogout() {
               <LogOut :size="16" :stroke-width="1.75" aria-hidden="true" />
             </span>
             <div class="flex-1 min-w-0">
-              <div class="text-sm font-medium text-error">{{ t('settings.logout') }}</div>
+              <div class="text-base font-medium text-error">{{ t('settings.logout') }}</div>
               <div class="mt-0.5 text-xs text-muted-foreground">{{ t('settings.logoutDesc') }}</div>
             </div>
             <ChevronRight :size="16" :stroke-width="1.75" class="text-muted-foreground shrink-0 transition-transform ease-app dur-fast group-hover:translate-x-0.5" aria-hidden="true" />
@@ -159,18 +159,19 @@ function confirmLogout() {
             v-for="(item, idx) in aboutItems"
             :key="item.label"
             :class="cn(
-              'flex items-center gap-3 px-4 py-3 text-sm',
+              'flex items-center gap-3 px-4 py-3',
               idx > 0 && 'border-t border-border',
             )"
           >
             <Info :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" aria-hidden="true" />
-            <span class="text-muted-foreground w-16 shrink-0">{{ item.label }}</span>
-            <span class="text-foreground font-mono text-xs">{{ item.value }}</span>
+            <!-- 标签 12px、值 13px：值是这一行要读的东西，不该比标签小。 -->
+            <span class="text-xs text-muted-foreground w-16 shrink-0">{{ item.label }}</span>
+            <span class="text-foreground font-mono text-sm">{{ item.value }}</span>
           </div>
-          <div class="flex items-center gap-3 px-4 py-3 text-sm border-t border-border">
+          <div class="flex items-center gap-3 px-4 py-3 border-t border-border">
             <Info :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" aria-hidden="true" />
-            <span class="text-muted-foreground w-16 shrink-0">{{ t('settings.aboutTheme') }}</span>
-            <span class="text-foreground text-xs mr-2">{{ t(`theme.${themeMode}`) }}</span>
+            <span class="text-xs text-muted-foreground w-16 shrink-0">{{ t('settings.aboutTheme') }}</span>
+            <span class="text-foreground text-sm mr-2">{{ t(`theme.${themeMode}`) }}</span>
             <ThemeToggle />
             <!-- ponytail: 语言切换器从顶栏搬到这里（顶栏只留「范围」）。
                  切换器自带 aria-label（Language / 语言），不需要额外文案。 -->

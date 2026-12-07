@@ -33,6 +33,19 @@
 }
 
 @layer base {
+  /*
+   * ponytail: hidden 属性必须真的隐藏。
+   *
+   * reka 的 TabsContent / AccordionContent 用 hidden 属性收起未激活的面板，
+   * 而这些面板上通常带着 `flex` / `block` 工具类 —— 工具类在 utilities 层，
+   * 压过了 preflight 里 base 层的 `[hidden] { display: none }`。于是未激活的
+   * 面板照样占着高度：Pod 详情的「详情」页签上面空着 380px，就是那截日志
+   * 面板还在原地站着。
+   */
+  [hidden] {
+    display: none !important;
+  }
+
   :root {
     color-scheme: light;
     /* === Surface === */

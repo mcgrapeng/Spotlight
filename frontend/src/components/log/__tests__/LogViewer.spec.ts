@@ -481,14 +481,27 @@ describe('LogViewer', () => {
     expect(wrapper.text()).not.toContain('连接已断开')
   })
 
-  it('renders the download button (disabled when filtered set is empty)', () => {
+  it('keeps the export actions in the overflow menu, enabled when there is something to export', async () => {
+    // 复制 / 下载从工具栏的图标挪进了「⋯」菜单：它们是导出，不是值班动作，
+    // 而 14px 的图标不说明任何事。菜单里每一项都有文字。
     const wrapper = mount(LogViewer, {
       props: { lines: makeLines(3), unreadCount: 0, podName: 'demo', namespace: 'ns' },
       global: { plugins: [i18n] },
+      attachTo: document.body,
     })
-    const dl = wrapper.find('button[aria-label="下载日志"]')
-    expect(dl.exists()).toBe(true)
-    expect(dl.attributes('disabled')).toBeUndefined()
+    // 工具栏上不再有这两个图标按钮。
+    expect(wrapper.find('button[aria-label="下载日志"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="复制全部 (C)"]').exists()).toBe(false)
+
+    await wrapper.find('button[aria-label="更多"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    // popover content teleports to body
+    const items = [...document.querySelectorAll('button')].filter((b) =>
+      /下载日志|复制全部/.test(b.textContent ?? ''),
+    )
+    expect(items).toHaveLength(2)
+    for (const item of items) expect(item.hasAttribute('disabled')).toBe(false)
+    wrapper.unmount()
   })
 
   it('displays the keyboard help popover when the help button is clicked', async () => {

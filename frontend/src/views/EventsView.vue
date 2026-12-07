@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, watch, type ComponentPublicInstance
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useEventListener } from '@vueuse/core'
-import { RefreshCw, AlertTriangle, AlertCircle, ChevronDown, ChevronRight, Layers } from '@lucide/vue'
+import { RefreshCw, ChevronDown, ChevronRight, Layers } from '@lucide/vue'
 import { eventsApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useResource } from '@/composables/useResource'
@@ -14,7 +14,6 @@ import LoadingState from '@/components/common/LoadingState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PermissionDenied from '@/components/common/PermissionDenied.vue'
-import StatusChip from '@/components/common/StatusChip.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
 import { cn, formatNumber } from '@/lib/utils'
 import { isAllNamespaces } from '@/utils/namespace'
@@ -247,13 +246,15 @@ useEventListener(window, 'resize', () => {
               : 'bg-background text-muted-foreground border-border hover:bg-muted/40',
           )"
         >
-          <AlertTriangle
-            v-if="tab === 'Warning'"
-            :size="12" :stroke-width="2" aria-hidden="true"
-          />
-          <AlertCircle
-            v-else-if="tab === 'Normal'"
-            :size="12" :stroke-width="2" aria-hidden="true"
+          <!--
+            筛选器用药丸（系统规则），但里面的严重度是格子：三角图标在 12px
+            下只是一团黄色，说不清是哪一档。
+          -->
+          <span
+            v-if="tab !== 'all'"
+            class="acuity-cell"
+            :class="tab === 'Warning' ? 'bg-warning' : 'bg-muted-foreground/40'"
+            aria-hidden="true"
           />
           <span>{{ tab === 'all' ? t('events.filterAll') : t(`eventType.${tab}`) }}</span>
           <span :class="cn(
@@ -352,22 +353,26 @@ useEventListener(window, 'resize', () => {
       )"
     >
       <div class="flex items-start gap-3 p-3">
-        <component
-          :is="ev.type === 'Warning' ? AlertTriangle : AlertCircle"
-          :size="20"
-          :stroke-width="1.75"
-          :class="cn(
-            'shrink-0 mt-0.5',
-            ev.type === 'Warning' ? 'text-warning' : 'text-muted-foreground',
-          )"
+        <!--
+          ponytail: 严重度只有一个指示器 —— 一枚实心格子 + 旁边的词。
+
+          原来是 20px 的三角图标 + 一枚「告警 Warning」胶囊：同一件事说了
+          两遍，而两样都不是分诊板世界的格子。格子在一列里读成一条色带，
+          图标和胶囊读不成；去掉图标还省掉一列 20px 的缩进。
+        -->
+        <span
+          class="acuity-cell mt-1.5"
+          :class="ev.type === 'Warning' ? 'bg-warning' : 'bg-muted-foreground/40'"
           aria-hidden="true"
         />
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <StatusChip
-              :tone="ev.type === 'Warning' ? 'warning' : 'neutral'"
-              :label="t(`eventType.${ev.type}`, ev.type)"
-            />
+            <span
+              :class="cn(
+                'text-xs font-medium',
+                ev.type === 'Warning' ? 'text-warning' : 'text-muted-foreground',
+              )"
+            >{{ t(`eventType.${ev.type}`, ev.type) }}</span>
             <!--
               reason 芯片现在自己做一件事：点开术语解释。
 

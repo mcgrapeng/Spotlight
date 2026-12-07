@@ -366,7 +366,9 @@ test.describe('全功能走查（真实集群）', () => {
     const p = (pods.items as any[]).find((x) => (x.containers || []).length > 0)
     await page.goto(`/pods/${p.namespace}/${p.name}`)
     await page.waitForTimeout(2500)
-    const dl = page.locator('button[title*="下载"], button[aria-label*="下载"]').first()
+    // 导出在「⋯」菜单里（工具栏上只留两个状态开关 + 菜单 + 帮助）。
+    await page.getByRole('button', { name: '更多' }).first().click()
+    const dl = page.getByRole('button', { name: /下载/ }).first()
     await expect(dl).toBeVisible()
     const [download] = await Promise.all([page.waitForEvent('download'), dl.click()])
     const stream = await download.createReadStream()
@@ -554,7 +556,9 @@ test.describe('全功能走查（真实集群）', () => {
   test('复制真的把日志写进剪贴板', async ({ page, request }) => {
     const p = await podWithLogs(page, request)
     test.skip(!p, '候选 Pod 都没有日志输出')
-    const copy = page.locator('button[title*="复制"], button[aria-label*="复制"]').first()
+    // 导出在「⋯」菜单里（工具栏上只留两个状态开关 + 菜单 + 帮助）。
+    await page.getByRole('button', { name: '更多' }).first().click()
+    const copy = page.getByRole('button', { name: /复制/ }).first()
     await expect(copy).toBeVisible()
     await copy.click()
     await page.waitForTimeout(800)
