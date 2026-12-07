@@ -141,7 +141,13 @@ async function setDefault(p: AIProviderOut) {
   <div v-else class="space-y-3">
     <Card v-for="p in providers" :key="p.id" class="p-0">
       <CardContent class="p-4">
-        <div class="flex items-center gap-3">
+        <!--
+          ponytail: 一行说完。凭据和动作原来另起一行（mt-3），于是这张卡
+          高 96px，上半行有内容、下半行只有两枚图标悬在右边 —— 读起来像
+          卡片没写完。凭据 + 动作合成一组一起靠右：宽屏一行，窄屏整组换行
+          仍然靠右，不会出现「左边一行字、右边一行孤零零的图标」。
+        -->
+        <div class="flex flex-wrap items-center gap-3">
           <StatusChip
             v-if="p.enabled"
             tone="success"
@@ -158,18 +164,18 @@ async function setDefault(p: AIProviderOut) {
           <span class="font-mono text-sm font-semibold">{{ p.name }}</span>
           <span class="text-xs px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground font-mono">{{ p.provider }}</span>
           <span class="text-xs text-muted-foreground font-mono">{{ p.model }}</span>
-          <span class="ml-auto text-xs text-muted-foreground font-mono">{{ p.api_key_masked }}</span>
-        </div>
-        <div class="flex gap-1 mt-3 justify-end">
-          <Button v-if="!p.is_default" variant="ghost" size="sm" @click="setDefault(p)">
-            {{ t('ai.setDefault') }}
-          </Button>
-          <Button variant="ghost" size="sm" @click="openEdit(p)" :aria-label="t('ai.edit')">
-            <Pencil :size="12" :stroke-width="1.75" />
-          </Button>
-          <Button variant="ghost" size="sm" @click="requestRemove(p)" :aria-label="t('ai.delete')">
-            <Trash2 :size="12" :stroke-width="1.75" />
-          </Button>
+          <div class="ml-auto flex items-center gap-1">
+            <span class="mr-2 text-xs text-muted-foreground font-mono">{{ p.api_key_masked }}</span>
+            <Button v-if="!p.is_default" variant="ghost" size="sm" @click="setDefault(p)">
+              {{ t('ai.setDefault') }}
+            </Button>
+            <Button variant="ghost" size="sm" @click="openEdit(p)" :aria-label="t('ai.edit')">
+              <Pencil :size="12" :stroke-width="1.75" />
+            </Button>
+            <Button variant="ghost" size="sm" @click="requestRemove(p)" :aria-label="t('ai.delete')">
+              <Trash2 :size="12" :stroke-width="1.75" />
+            </Button>
+          </div>
         </div>
       </CardContent>
     </Card>

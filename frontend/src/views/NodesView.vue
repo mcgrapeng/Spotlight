@@ -232,18 +232,9 @@ function podOverCount(n: NodeOut): number {
 
           <!-- Hero: 节点名 + 状态 pill -->
           <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <Server :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
-                <h2 class="text-base font-semibold font-mono truncate">{{ d.node.name }}</h2>
-              </div>
-              <div class="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                <span v-if="d.node.roles.length" class="font-mono">{{ d.node.roles.join(', ') }}</span>
-                <span v-if="d.node.roles.length" class="opacity-30">·</span>
-                <span class="font-mono">v{{ d.node.kubelet_version }}</span>
-                <span class="opacity-30">·</span>
-                <span class="tabular-nums">{{ d.node.age ?? '—' }}</span>
-              </div>
+            <div class="flex items-center gap-2 min-w-0">
+              <Server :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
+              <h2 class="text-base font-semibold font-mono truncate">{{ d.node.name }}</h2>
             </div>
             <StatusChip
               :tone="d.node.status === 'Ready' ? 'success' : 'error'"
@@ -251,6 +242,23 @@ function podOverCount(n: NodeOut): number {
               dot
               class="shrink-0"
             />
+          </div>
+          <!--
+            ponytail: 这一行不跟状态芯片抢宽度。
+
+            它原来在名字那一栏里面（flex-1），于是「• Ready」拿走 90px 后
+            只剩 198px：「control-plane」被挤到 60px，在连字符处断成
+            「control-」/「plane」两行 —— 3/4 的节点卡都这样。挪到整卡宽度
+            之后一行放得下，名字也少截断几个字符。仍保留 flex-wrap：更窄的
+            卡上整段换行，不劈词。
+          -->
+          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <span v-if="d.node.roles.length" class="font-mono whitespace-nowrap">{{ d.node.roles.join(', ') }}</span>
+            <span v-if="d.node.roles.length" class="opacity-30">·</span>
+            <!-- 后端给的就是 kubelet 的原样字符串（v1.29.9），模板不再加 v。 -->
+            <span class="font-mono whitespace-nowrap">{{ d.node.kubelet_version }}</span>
+            <span class="opacity-30">·</span>
+            <span class="tabular-nums whitespace-nowrap">{{ d.node.age ?? '—' }}</span>
           </div>
 
           <!-- Pod 数：核心指标，放大显示 -->
@@ -310,12 +318,12 @@ function podOverCount(n: NodeOut): number {
             <div class="flex items-center gap-2 text-xs">
               <Cpu :size="12" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
               <span class="text-muted-foreground w-14 shrink-0">CPU</span>
-              <span class="font-mono tabular-nums">{{ d.cpu.cap }}</span>
+              <span class="ml-auto font-mono tabular-nums">{{ d.cpu.cap }}</span>
             </div>
             <div class="flex items-center gap-2 text-xs">
               <MemoryStick :size="12" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
               <span class="text-muted-foreground w-14 shrink-0">{{ t('nodes.memory') }}</span>
-              <span class="font-mono tabular-nums">{{ d.mem.cap }}</span>
+              <span class="ml-auto font-mono tabular-nums">{{ d.mem.cap }}</span>
             </div>
           </div>
         </CardContent>
