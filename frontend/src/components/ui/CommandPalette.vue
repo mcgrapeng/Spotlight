@@ -251,7 +251,13 @@ defineExpose({
 <template>
   <CommandDialog v-model:open="open">
     <CommandInput :placeholder="t('palette.placeholder')" />
-    <CommandList>
+    <!--
+      ponytail: 列表默认封顶 300px，而这一屏的内容是 408px ——「操作」那三行
+      整组落在折线以下，组标题被从中间切断，看着像渲染坏了（macOS 的滚动条
+      是浮层，不滚动就看不见）。408px 之内一屏放得下：420px 封顶，矮屏再让
+      60vh 收一手。搜 Pod 出来更多结果时照旧滚动。
+    -->
+    <CommandList class="max-h-[min(420px,60vh)]">
       <CommandEmpty>{{ t('palette.noResults') }}</CommandEmpty>
 
       <CommandGroup :heading="t('palette.navGroup')">
