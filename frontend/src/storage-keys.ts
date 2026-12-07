@@ -14,15 +14,6 @@
  *   (`cached:cache:nodes:prod`). TTL lives in the useCachedFetch call.
  */
 export const STORAGE_KEYS = {
-  /**
-   * AppLayout：用户把导航轨**钉住**成 184px 面板了吗。
-   *
-   * 键名从 `spotlight-sidebar-collapsed` 换过来了，语义也跟着反过来：轨是
-   * 默认态，存下来的东西是「我特意要宽面板」。旧键不迁移 —— 它记的是旧世界
-   * 的「展开」，迁移过来会让默认态失效，而那正是换键要解决的问题。
-   */
-  appSidebarPinned: 'spotlight-sidebar-pinned',
-
   /** Pod 表格行密度（compact / standard / loose），per user */
   podTableDensity: 'spotlight:pod-table-density',
 

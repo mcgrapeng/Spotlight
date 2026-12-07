@@ -123,20 +123,6 @@ describe('AppSidebar event badge', () => {
     expect(call.namespace).toBe('_all')
   })
 
-  it('emits toggle-sidebar when the collapse button is clicked', async () => {
-    vi.mocked(eventsApi.list).mockResolvedValue([])
-    const wrapper = mountSidebar()
-    await vi.waitFor(() => expect(eventsApi.list).toHaveBeenCalled())
-    // Read the label out of the messages rather than hard-coding it, so this
-    // keeps asserting the wiring instead of pinning one locale's wording.
-    const btn = wrapper.find(
-      `button[aria-label="${i18n.global.t('nav.collapseSidebar')}"]`,
-    )
-    expect(btn.exists()).toBe(true)
-    await btn.trigger('click')
-    expect(wrapper.emitted('toggle-sidebar')).toHaveLength(1)
-  })
-
   it('sends the badge click straight to the warnings', async () => {
     // The badge says "2 warnings". Clicking it and landing on a list of
     // 500 scheduling notices is a broken promise — the filter travels in

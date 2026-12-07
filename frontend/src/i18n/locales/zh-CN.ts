@@ -589,8 +589,6 @@ export default {
     ai: 'AI 模型',
     settings: '设置',
     main: '主导航',
-    collapseSidebar: '收起侧边栏',
-    expandSidebar: '展开侧边栏',
     tagline: '集群驾驶舱',
     skipToContent: '跳到主内容',
     skipToNav: '跳到导航',

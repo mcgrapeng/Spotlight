@@ -570,8 +570,6 @@ export default {
     ai: 'AI Models',
     settings: 'Settings',
     main: 'Main navigation',
-    collapseSidebar: 'Collapse sidebar',
-    expandSidebar: 'Expand sidebar',
     tagline: 'Cluster Cockpit',
     skipToContent: 'Skip to main content',
     skipToNav: 'Skip to navigation',

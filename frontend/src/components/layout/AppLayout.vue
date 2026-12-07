@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -8,7 +8,6 @@ import AppSidebar from './AppSidebar.vue'
 import MobileDrawer from './MobileDrawer.vue'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useAiStore } from '@/stores/ai'
-import { STORAGE_KEYS } from '@/storage-keys'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -22,24 +21,12 @@ const key = computed(() => route.path)
 /** Pod 详情页不套 container：日志要宽度和高度，不要 1400px 上限和 32px 留白。 */
 const bleed = computed(() => route.name === 'pod-detail')
 
-// ponytail: 默认折叠成轨。日志是这个产品的舞台，导航是「去哪里」，而值班时
-// 你几乎不换页 —— 184px 的常驻标签栏是在跟日志抢屏幕。轨态 52px，hover 时
-// 浮出标签（覆盖在内容之上，不推挤），需要常驻标签的人点底部按钮钉住。
-const collapsed = ref(true)
+// 导航是一条 52px 的轨，恒定如此。日志是这个产品的舞台，导航是「去哪里」，
+// 而值班时你几乎不换页 —— 184px 的常驻标签栏是在跟日志抢屏幕。标签靠 hover
+// 浮出（见模板），触屏走抽屉。
 const mobileOpen = ref(false)
 const isMobile = useMediaQuery('(max-width: 767px)')
-const SIDEBAR_PINNED_KEY = STORAGE_KEYS.appSidebarPinned
 const mainEl = ref<HTMLElement | null>(null)
-
-// ponytail: 只认「钉住」，不认旧世界的「展开」。
-//
-// 第一版把默认值改成折叠、却继续读旧的 `spotlight-sidebar-collapsed` —— 而
-// 任何碰过那个开关的浏览器里都躺着 `false`，于是默认态在真机上从来没生效过
-// （用户看到的和改之前一模一样）。存「我要宽面板」而不是「我不要窄的」，旧值
-// 自然落空：新键不存在 = 轨。
-onMounted(() => {
-  collapsed.value = localStorage.getItem(SIDEBAR_PINNED_KEY) !== 'true'
-})
 
 // ponytail: 换页之后把焦点交给主内容。
 //
@@ -51,12 +38,6 @@ watch(
   () => route.path,
   () => { void nextTick(() => mainEl.value?.focus()) },
 )
-
-function toggleCollapsed() {
-  collapsed.value = !collapsed.value
-  // 存的是「钉住了吗」：true = 宽面板常驻，false / 不存在 = 轨。
-  localStorage.setItem(SIDEBAR_PINNED_KEY, String(!collapsed.value))
-}
 
 useKeyboardShortcuts(() => [
   // ⌘J: 问 Spotlight。AI 不是一个要你「先找到再打开」的页面，
@@ -92,29 +73,26 @@ useKeyboardShortcuts(() => [
     <div class="flex-1 flex min-h-0">
       <aside
         v-if="!isMobile"
-        class="relative shrink-0 border-r border-sidebar-border bg-sidebar transition-[width] ease-app dur-base"
-        :class="collapsed ? 'w-[52px]' : 'w-[184px]'"
+        class="relative shrink-0 w-[52px] border-r border-sidebar-border bg-sidebar"
         :aria-label="t('nav.main')"
       >
         <!--
-          ponytail: 轨态的导航是浮在内容之上的一块面板，hover 时展开成 184px。
+          导航是浮在内容之上的一块面板，hover 时展开成 184px。
 
           展开不推挤内容 —— 否则 hover 一下整个页面重排，而 hover 恰恰发生在
           鼠标横穿屏幕的时候。absolute + 自己的底色/边线/阴影让它读成「盖在
           上面」，收回去时宽度动画回到 52px。
 
-          钉住（collapsed=false）时它回到文档流：aside 自己占 184px，导航是
-          h-full 的普通块，hover 不再有任何效果。
+          没有「钉住」：hover 已经给了标签，第二种机制做同一件事只是在轨里
+          多一个没人点的按钮。触屏走抽屉（带文字）。
         -->
         <nav
           id="sidebar-nav"
           tabindex="-1"
-          :class="collapsed
-            ? 'group absolute inset-y-0 left-0 z-30 w-[52px] overflow-hidden bg-sidebar transition-[width] ease-app dur-base hover:w-[184px] hover:border-r hover:border-sidebar-border hover:shadow-[0_0_0_1px_hsl(var(--sidebar-border)),0_18px_40px_-12px_rgba(0,0,0,0.45)]'
-            : 'h-full'"
+          class="group absolute inset-y-0 left-0 z-30 w-[52px] overflow-hidden bg-sidebar transition-[width] ease-app dur-base hover:w-[184px] hover:border-r hover:border-sidebar-border hover:shadow-[0_0_0_1px_hsl(var(--sidebar-border)),0_18px_40px_-12px_rgba(0,0,0,0.45)]"
           :aria-label="t('nav.main')"
         >
-          <AppSidebar :collapsed="collapsed" @toggle-sidebar="toggleCollapsed" />
+          <AppSidebar :collapsed="true" />
         </nav>
       </aside>
 

@@ -3,8 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  LayoutDashboard, Box, Server, Activity, Star, Settings,
-  PanelLeftClose, PanelLeftOpen, Bot,
+  LayoutDashboard, Box, Server, Activity, Star, Settings, Bot,
 } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { eventsApi } from '@/api/endpoints'
@@ -17,12 +16,12 @@ import { STORAGE_KEYS } from '@/storage-keys'
 import dayjs from '@/utils/dayjs'
 
 const props = withDefaults(defineProps<{
+  /** 轨态（桌面侧栏）：只有图标，标签靠 hover 浮出的面板。抽屉里是 false。 */
   collapsed?: boolean
 }>(), { collapsed: false })
 
 const emit = defineEmits<{
   navigate: []
-  'toggle-sidebar': []
 }>()
 
 const { t } = useI18n()
@@ -234,65 +233,35 @@ const isActive = (path: string) =>
 
     <div class="pt-2 border-t border-sidebar-border flex flex-col gap-0.5 px-1.5">
       <!--
-        ponytail: 偏好（主题 + 语言）只在展开态渲染。
-        这两样一天用一次，轨态 52px 塞不下（主题切换本身 78px），而设置页
-        里有同一组控件 —— 折叠态去设置页改主题。
+        偏好（主题 + 语言）只在抽屉里渲染：轨态 52px 塞不下（主题切换本身
+        78px），而设置页里有同一组控件 —— 轨态去设置页改主题。
       -->
-      <!--
-        设置 + 收起并成一行（钉住态）。
-
-        底部原来一行塞三样（主题 90px + 语言 74px + 收起 28px = 192px），而
-        184px 的侧栏内容盒只有 168px —— 收起按钮被挤到侧栏外面去了。收起是
-        「这条栏本身的事」，跟设置同住一行；偏好那一行留给主题和语言。
-      -->
-      <div class="flex items-center gap-1">
-        <router-link
-          to="/settings"
-          :class="cn(
-            'relative flex flex-1 min-w-0 items-center gap-2.5 rounded-lg text-[13px] transition-colors ease-app dur-fast',
-            'hover:bg-sidebar-accent/60',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-            isActive('/settings')
-              ? 'bg-sidebar-accent text-sidebar-foreground font-medium'
-              : 'text-muted-foreground',
-            props.collapsed
-              ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0'
-              : 'px-2.5 h-8',
-          )"
-          :aria-current="isActive('/settings') ? 'page' : undefined"
-          :aria-label="t('nav.settings')"
-          @click="$emit('navigate')"
-        >
-          <span v-if="isActive('/settings')" class="lamp-edge" aria-hidden="true" />
-          <Settings :size="props.collapsed ? 18 : 16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
-          <span :class="cn('flex-1 truncate', props.collapsed && 'hidden group-hover:inline')">{{ t('nav.settings') }}</span>
-        </router-link>
-        <button
-          v-if="!props.collapsed"
-          type="button"
-          class="inline-flex items-center justify-center h-7 w-7 shrink-0 rounded-md text-muted-foreground transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :aria-label="t('nav.collapseSidebar')"
-          :title="t('nav.collapseSidebar')"
-          @click="$emit('toggle-sidebar')"
-        >
-          <PanelLeftClose :size="16" :stroke-width="1.75" aria-hidden="true" />
-        </button>
-      </div>
+      <router-link
+        to="/settings"
+        :class="cn(
+          'relative flex items-center gap-2.5 rounded-lg text-[13px] transition-colors ease-app dur-fast',
+          'hover:bg-sidebar-accent/60',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+          isActive('/settings')
+            ? 'bg-sidebar-accent text-sidebar-foreground font-medium'
+            : 'text-muted-foreground',
+          props.collapsed
+            ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0'
+            : 'px-2.5 h-8',
+        )"
+        :aria-current="isActive('/settings') ? 'page' : undefined"
+        :aria-label="t('nav.settings')"
+        @click="$emit('navigate')"
+      >
+        <span v-if="isActive('/settings')" class="lamp-edge" aria-hidden="true" />
+        <Settings :size="props.collapsed ? 18 : 16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
+        <span :class="cn('flex-1 truncate', props.collapsed && 'hidden group-hover:inline')">{{ t('nav.settings') }}</span>
+      </router-link>
       <!-- 偏好一行：主题 / 语言。 -->
       <div v-if="!props.collapsed" class="flex items-center gap-1 shrink-0 h-8">
         <ThemeToggle />
         <LocaleSwitcher />
       </div>
-      <button
-        v-else
-        type="button"
-        class="flex items-center justify-center size-10 mx-auto rounded-lg text-muted-foreground transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        :aria-label="t('nav.expandSidebar')"
-        :title="t('nav.expandSidebar')"
-        @click="$emit('toggle-sidebar')"
-      >
-        <PanelLeftOpen :size="18" :stroke-width="1.75" aria-hidden="true" />
-      </button>
     </div>
   </nav>
 </template>
