@@ -1855,7 +1855,70 @@ const helpRows = computed(() => [
          （行的形状会随数据变 —— 这是代价：宁可让行跳一下，也不摆一个
          点不动的空档位。）
     -->
-    <div class="flex flex-wrap sm:flex-nowrap items-center gap-1 px-3 py-1 border-b border-border bg-muted overflow-x-auto shrink-0 whitespace-nowrap">
+
+
+    <!--
+      ponytail: 容器页签改成药丸，和级别芯片同族。
+
+      全站的规则定了：**筛选器用药丸，页签用下划线**。
+
+      这一行是筛选器（看哪个容器的日志），不是页签 —— 它切的是同一份
+      日志的视角，底下那张表始终在。原来它是下划线样式，于是同一个
+      面板里出现了两种下划线：上面这排容器，下面那个面板自己的标签栏。
+
+      改完，这一行的容器芯片和上面那排级别芯片是同一种东西 —— 都在
+      筛选要看的行；页面级页签（下划线）留在 Pod 详情那一层。
+    -->
+    <div
+      v-if="availableContainers.length > 1"
+      class="flex items-center gap-1.5 px-3 py-2 border-b border-border bg-background shrink-0 overflow-x-auto whitespace-nowrap"
+      role="group"
+      :aria-label="t('log.containerFilterLabel')"
+    >
+      <span class="text-xs text-muted-foreground uppercase tracking-wider shrink-0 mr-1">{{ t('log.container') }}</span>
+      <button
+        type="button"
+        :aria-pressed="selectedContainer === null"
+        :class="cn(
+          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ease-app dur-fast',
+          selectedContainer === null
+            ? 'border-foreground bg-foreground text-background'
+            : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
+        )"
+        @click="selectedContainer = null"
+      >
+        {{ t('log.containerAll') }}
+        <span class="tabular-nums opacity-80">{{ filtered.length.toLocaleString() }}</span>
+      </button>
+      <button
+        v-for="c in availableContainers"
+        :key="c"
+        type="button"
+        :aria-pressed="selectedContainer === c"
+        :title="c"
+        :class="cn(
+          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ease-app dur-fast max-w-[180px] truncate',
+          selectedContainer === c
+            ? 'border-foreground bg-foreground text-background'
+            : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
+        )"
+        @click="selectedContainer = c"
+      >
+        {{ c }}
+        <span class="tabular-nums opacity-80 shrink-0">{{ (containerCounts[c] ?? 0).toLocaleString() }}</span>
+      </button>
+    </div>
+
+    <!-- Toolbar -->
+    <!--
+      ponytail: 严重度芯片与搜索/动作并成一行。
+
+      原来是两行（芯片一行、搜索一行），吃掉日志舞台 40px。芯片是筛选器、
+      搜索是入口、动作是控制，三者没有先后关系，排成一行才符合「一行是
+      一件事」；窄屏 flex-wrap 自然折行，芯片组自己可横向滚。
+    -->
+    <div class="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-border bg-muted shrink-0">
+      <div class="flex flex-wrap items-center gap-1 shrink-0">
       <button
         type="button"
         :aria-pressed="minSeverity === 0"
@@ -1918,63 +1981,7 @@ const helpRows = computed(() => [
       >
         <span>{{ t('log.severityUnknown') }}</span>
         <span class="tabular-nums">{{ counts.unknown.toLocaleString() }}</span>
-      </button>
-    </div>
-
-    <!--
-      ponytail: 容器页签改成药丸，和级别芯片同族。
-
-      全站的规则定了：**筛选器用药丸，页签用下划线**。
-
-      这一行是筛选器（看哪个容器的日志），不是页签 —— 它切的是同一份
-      日志的视角，底下那张表始终在。原来它是下划线样式，于是同一个
-      面板里出现了两种下划线：上面这排容器，下面那个面板自己的标签栏。
-
-      改完，这一行的容器芯片和上面那排级别芯片是同一种东西 —— 都在
-      筛选要看的行；页面级页签（下划线）留在 Pod 详情那一层。
-    -->
-    <div
-      v-if="availableContainers.length > 1"
-      class="flex items-center gap-1.5 px-3 py-2 border-b border-border bg-background shrink-0 overflow-x-auto whitespace-nowrap"
-      role="group"
-      :aria-label="t('log.containerFilterLabel')"
-    >
-      <span class="text-xs text-muted-foreground uppercase tracking-wider shrink-0 mr-1">{{ t('log.container') }}</span>
-      <button
-        type="button"
-        :aria-pressed="selectedContainer === null"
-        :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ease-app dur-fast',
-          selectedContainer === null
-            ? 'border-foreground bg-foreground text-background'
-            : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
-        )"
-        @click="selectedContainer = null"
-      >
-        {{ t('log.containerAll') }}
-        <span class="tabular-nums opacity-80">{{ filtered.length.toLocaleString() }}</span>
-      </button>
-      <button
-        v-for="c in availableContainers"
-        :key="c"
-        type="button"
-        :aria-pressed="selectedContainer === c"
-        :title="c"
-        :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ease-app dur-fast max-w-[180px] truncate',
-          selectedContainer === c
-            ? 'border-foreground bg-foreground text-background'
-            : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
-        )"
-        @click="selectedContainer = c"
-      >
-        {{ c }}
-        <span class="tabular-nums opacity-80 shrink-0">{{ (containerCounts[c] ?? 0).toLocaleString() }}</span>
-      </button>
-    </div>
-
-    <!-- Toolbar -->
-    <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-background shrink-0">
+      </button>      </div>
       <div class="relative flex-1 min-w-0">
         <Search :size="14" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" :stroke-width="1.75" />
         <Input
