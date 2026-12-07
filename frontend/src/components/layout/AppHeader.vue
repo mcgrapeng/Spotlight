@@ -62,7 +62,7 @@ onUnmounted(() => {
       md 以上切回 flex，md:contents 让 combobox 回到自然文档序（logo 之后）。
       主题 + 语言是「偏好」，已经移去侧边栏底部挨着设置，顶栏只留「范围」。
     -->
-    <div class="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-2 px-3 py-2 md:flex md:h-14 md:gap-3 md:px-5 md:py-0">
+    <div class="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-2 px-3 py-2 md:flex md:h-12 md:gap-3 md:px-4 md:py-0">
       <!-- mobile only: hamburger 触发 drawer；desktop 下让出最左给 logo -->
       <button
         type="button"
@@ -81,18 +81,31 @@ onUnmounted(() => {
         )"
         :aria-label="t('nav.home')"
       >
-        <span class="inline-flex items-center justify-center size-7 md:size-8 text-foreground">
-          <LogoMark :size="28" />
+        <span class="inline-flex items-center justify-center size-7 text-foreground">
+          <LogoMark :size="26" />
         </span>
-        <span class="hidden sm:flex flex-col leading-none">
-          <span class="text-sm font-semibold tracking-tight text-foreground">Spotlight</span>
-          <span class="text-xs font-medium tracking-wide text-muted-foreground mt-0.5">{{ t('nav.tagline') }}</span>
-        </span>
+        <!--
+          ponytail: 只留字标，不留 tagline。
+
+          副标题「集群驾驶舱」在 48px 的顶栏里是第二行 12px 灰字：它把顶栏
+          撑成两行、占掉 ~120px 宽，而它说的事情每一页的 h1 都在说。字标本身
+          留着 —— 侧栏折成轨之后，这是全站唯一写着产品名的地方。
+        -->
+        <span class="hidden sm:inline text-sm font-semibold tracking-tight text-foreground">Spotlight</span>
       </router-link>
 
-      <div class="col-start-1 col-end-3 row-start-2 flex items-center gap-2 md:contents">
-        <ClusterCombobox class="min-w-0 flex-1 md:flex-none" />
-        <NamespaceCombobox class="min-w-0 flex-1 md:flex-none" />
+      <!--
+        ponytail: 集群 + 命名空间是一个范围，不是两个控件。
+
+        它们回答的是同一个问题（「我在看哪儿」），拆成两个带自己边框的盒子
+        读起来像两个不相关的下拉。并成一枚两段的控件：共享一条中缝，第一段
+        右圆角收掉、第二段左圆角收掉，中间那条线由第二段的左边框提供。
+      -->
+      <div class="col-start-1 col-end-3 row-start-2 flex items-center md:contents">
+        <div class="flex items-center flex-1 min-w-0 md:flex-none">
+          <ClusterCombobox class="min-w-0 flex-1 md:flex-none rounded-l-md rounded-r-none border-r-0" />
+          <NamespaceCombobox class="min-w-0 flex-1 md:flex-none rounded-r-md rounded-l-none" />
+        </div>
       </div>
     </div>
   </div>

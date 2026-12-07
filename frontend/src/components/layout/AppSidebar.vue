@@ -144,7 +144,7 @@ const isActive = (path: string) =>
 
 <template>
   <nav class="flex flex-col h-full py-3" :aria-label="t('nav.main')">
-    <div class="flex-1 px-2 flex flex-col gap-0.5">
+    <div class="flex-1 flex flex-col gap-1 px-1.5" :class="!props.collapsed && 'gap-0.5'">
       <!--
         问 Spotlight：单独一行，放在导航项之前。
 
@@ -158,20 +158,18 @@ const isActive = (path: string) =>
       <button
         type="button"
         :class="cn(
-          'mb-2 flex items-center gap-2.5 rounded-md text-[13px] font-medium transition-colors ease-app dur-fast',
+          'mb-2 flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors ease-app dur-fast',
           'bg-sidebar-accent/40 hover:bg-sidebar-accent text-sidebar-foreground',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-          props.collapsed ? 'justify-center h-8 w-8 mx-auto' : 'px-2.5 h-8',
+          props.collapsed ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0' : 'px-2.5 h-8',
         )"
         :aria-label="t('nav.askAi')"
-        :title="t('nav.askAi')"
         @click="openAsk"
       >
-        <Bot :size="16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
-        <span v-if="!props.collapsed" class="flex-1 truncate text-left">{{ t('nav.askAi') }}</span>
+        <Bot :size="props.collapsed ? 18 : 16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
+        <span :class="cn('flex-1 truncate text-left', props.collapsed && 'hidden group-hover:inline')">{{ t('nav.askAi') }}</span>
         <kbd
-          v-if="!props.collapsed"
-          class="font-mono text-[11px] text-muted-foreground"
+          :class="cn('font-mono text-[11px] text-muted-foreground', props.collapsed && 'hidden group-hover:inline')"
           aria-hidden="true"
         >⌘J</kbd>
       </button>
@@ -181,82 +179,98 @@ const isActive = (path: string) =>
         :key="item.path"
         :to="{ path: item.path, query: item.query }"
         :class="cn(
-          'relative flex items-center gap-2.5 rounded-md text-[13px] transition-colors ease-app dur-fast',
+          'relative flex items-center gap-2.5 rounded-lg text-[13px] transition-colors ease-app dur-fast',
           'hover:bg-sidebar-accent/60',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-          // ponytail: 当前项从「更深的字 + 一根 2px 竖线」改成一枚填充药丸。
+          // ponytail: 当前项是一枚填充药丸 + 左缘一道灯。
+          //
           // 竖线在 16px 图标的行里几乎看不见 —— 截图里「总览」和旁边几项
           // 几乎一样。药丸用 --sidebar-accent（比墨底亮一级），不是纯反色：
-          // 夜里三点，屏幕上一块纯黑比一段文字重得多。
+          // 夜里三点，屏幕上一块纯黑比一段文字重得多。灯（.lamp-edge）是
+          // 轨态的判定：52px 里只有图标，一枚药丸读不出「我在哪」，一道贴边
+          // 的暖光读得出，而且和日志舞台的「下一个」光标是同一种语言。
           isActive(item.path)
             ? 'bg-sidebar-accent text-sidebar-foreground font-medium'
             : 'text-muted-foreground',
-          props.collapsed ? 'justify-center h-8 w-8 mx-auto' : 'px-2.5 h-8',
+          props.collapsed
+            ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0'
+            : 'px-2.5 h-8',
         )"
         :aria-current="isActive(item.path) ? 'page' : undefined"
+        :aria-label="item.label"
         @click="$emit('navigate')"
       >
+        <span v-if="isActive(item.path)" class="lamp-edge" aria-hidden="true" />
         <component
           :is="item.icon"
-          :size="16"
+          :size="props.collapsed ? 18 : 16"
           :stroke-width="1.75"
           class="shrink-0"
           aria-hidden="true"
         />
-        <span v-if="!props.collapsed" class="flex-1 truncate">{{ item.label }}</span>
+        <!-- 轨态：标签在 hover 浮出的面板里才出现（group 在 AppLayout 的 nav 上）。 -->
         <span
-          v-if="!props.collapsed && item.badge"
-          class="ml-auto inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-sm bg-warning/15 text-warning text-[11px] font-mono tabular-nums"
+          :class="cn('flex-1 truncate', props.collapsed && 'hidden group-hover:inline')"
+        >{{ item.label }}</span>
+        <span
+          v-if="item.badge"
+          :class="cn(
+            'ml-auto inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-sm bg-warning/15 text-warning text-[11px] font-mono tabular-nums',
+            props.collapsed && 'hidden group-hover:inline-flex',
+          )"
           :title="t('nav.warningBadgeHint')"
           :aria-label="t('nav.warningBadgeHint', { count: item.badge })"
         >
           {{ item.badge }}
         </span>
+        <!-- 轨态没有数字的位置（40px 里塞不下计数），改成图标角上一颗灯点。 -->
         <span
-          v-else-if="props.collapsed && item.badge"
-          class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-warning"
+          v-if="props.collapsed && item.badge"
+          class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning group-hover:hidden"
           aria-hidden="true"
         />
       </router-link>
     </div>
 
-    <div class="px-2 pt-2 border-t border-sidebar-border flex flex-col gap-0.5">
+    <div class="pt-2 border-t border-sidebar-border flex flex-col gap-0.5 px-1.5">
       <!--
-        ponytail: 偏好（主题 + 语言）挨着设置放在侧边栏底部。
-        这两样一天用一次，顶栏最好的位置应该留给「范围」（集群 + 命名空间）。
-        折叠态整行不渲染：侧边栏折叠后只剩 64px，内容盒 48px，而主题切换
-        本身就有 78px —— 塞进去会被 aside 的 overflow-hidden 切掉一截，
-        「跟随系统」那个按钮既看不全也点不到。折叠态去设置页改主题。
+        ponytail: 偏好（主题 + 语言）只在展开态渲染。
+        这两样一天用一次，轨态 52px 塞不下（主题切换本身 78px），而设置页
+        里有同一组控件 —— 折叠态去设置页改主题。
       -->
-      <router-link
-        to="/settings"
-        :class="cn(
-          'relative flex items-center gap-2.5 rounded-md text-[13px] transition-colors ease-app dur-fast',
-          'hover:bg-sidebar-accent/60',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-          isActive('/settings')
-            ? 'bg-sidebar-accent text-sidebar-foreground font-medium'
-            : 'text-muted-foreground',
-          props.collapsed ? 'justify-center h-8 w-8 mx-auto' : 'px-2.5 h-8',
-        )"
-        :aria-current="isActive('/settings') ? 'page' : undefined"
-      >
-        <Settings :size="16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
-        <span v-if="!props.collapsed">{{ t('nav.settings') }}</span>
-      </router-link>
       <!--
-        偏好收成一行：主题 / 语言 / 折叠。
+        设置 + 收起并成一行（钉住态）。
 
-        原来这里叠着四样东西（主题三选、语言二选、设置、收起侧边栏），侧栏
-        底部像一摞控制面板。现在设置是一条正常的导航行，其余三项并排一行，
-        折叠按钮缩成图标 —— 侧栏是「去哪里」，不是控制台。
+        底部原来一行塞三样（主题 90px + 语言 74px + 收起 28px = 192px），而
+        184px 的侧栏内容盒只有 168px —— 收起按钮被挤到侧栏外面去了。收起是
+        「这条栏本身的事」，跟设置同住一行；偏好那一行留给主题和语言。
       -->
-      <div v-if="!props.collapsed" class="flex items-center gap-1 shrink-0 px-1 h-8">
-        <ThemeToggle />
-        <LocaleSwitcher />
+      <div class="flex items-center gap-1">
+        <router-link
+          to="/settings"
+          :class="cn(
+            'relative flex flex-1 min-w-0 items-center gap-2.5 rounded-lg text-[13px] transition-colors ease-app dur-fast',
+            'hover:bg-sidebar-accent/60',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            isActive('/settings')
+              ? 'bg-sidebar-accent text-sidebar-foreground font-medium'
+              : 'text-muted-foreground',
+            props.collapsed
+              ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0'
+              : 'px-2.5 h-8',
+          )"
+          :aria-current="isActive('/settings') ? 'page' : undefined"
+          :aria-label="t('nav.settings')"
+          @click="$emit('navigate')"
+        >
+          <span v-if="isActive('/settings')" class="lamp-edge" aria-hidden="true" />
+          <Settings :size="props.collapsed ? 18 : 16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
+          <span :class="cn('flex-1 truncate', props.collapsed && 'hidden group-hover:inline')">{{ t('nav.settings') }}</span>
+        </router-link>
         <button
+          v-if="!props.collapsed"
           type="button"
-          class="ml-auto inline-flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="inline-flex items-center justify-center h-7 w-7 shrink-0 rounded-md text-muted-foreground transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           :aria-label="t('nav.collapseSidebar')"
           :title="t('nav.collapseSidebar')"
           @click="$emit('toggle-sidebar')"
@@ -264,15 +278,20 @@ const isActive = (path: string) =>
           <PanelLeftClose :size="16" :stroke-width="1.75" aria-hidden="true" />
         </button>
       </div>
+      <!-- 偏好一行：主题 / 语言。 -->
+      <div v-if="!props.collapsed" class="flex items-center gap-1 shrink-0 h-8">
+        <ThemeToggle />
+        <LocaleSwitcher />
+      </div>
       <button
         v-else
         type="button"
-        class="flex items-center justify-center h-8 w-8 mx-auto rounded-md text-muted-foreground transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="flex items-center justify-center size-10 mx-auto rounded-lg text-muted-foreground transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :aria-label="t('nav.expandSidebar')"
         :title="t('nav.expandSidebar')"
         @click="$emit('toggle-sidebar')"
       >
-        <PanelLeftOpen :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <PanelLeftOpen :size="18" :stroke-width="1.75" aria-hidden="true" />
       </button>
     </div>
   </nav>

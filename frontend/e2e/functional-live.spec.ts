@@ -141,14 +141,15 @@ test.describe('全功能走查（真实集群）', () => {
   })
 
   test('主题切换真的换 html class', async ({ page }) => {
-    await page.goto('/pods')
+    // 侧栏默认折成轨，偏好（主题 / 语言）不再常驻侧栏 —— 它们在设置页。
+    await page.goto('/settings')
     await page.getByRole('button', { name: '暗色' }).first().click()
     await expect(page.locator('html')).toHaveClass(/dark/)
     await page.getByRole('button', { name: '跟随系统' }).first().click()
   })
 
   test('界面语言切换后文案跟着换', async ({ page }) => {
-    await page.goto('/pods')
+    await page.goto('/settings')
     const zh = await page.locator('h1').first().innerText()
     await page.getByRole('button', { name: 'EN' }).first().click()
     await expect(page.locator('h1').first()).not.toHaveText(zh)
@@ -465,12 +466,16 @@ test.describe('全功能走查（真实集群）', () => {
 
   // ---------- 其它页面 ----------
   test('收藏夹、AI、设置、404 页都正常渲染', async ({ page }) => {
-    await page.goto('/favorites')
-    expect((await page.locator('body').innerText()).length).toBeGreaterThan(80)
+    // 量 <main> 而不是 <body>：侧栏折成轨之后外壳几乎不贡献可见文字，拿 body
+    // 的长度当「页面渲染了」的信号，会把外壳的变化误判成页面坏了。
+    await page.goto('/favorites', { waitUntil: 'networkidle' })
+    await expect(page.locator('main h1')).toBeVisible()
+    expect((await page.locator('main').innerText()).length).toBeGreaterThan(20)
     await page.goto('/ai')
     await expect(page.locator('body')).toContainText(/模型|provider|配置/)
-    await page.goto('/settings')
-    expect((await page.locator('body').innerText()).length).toBeGreaterThan(80)
+    await page.goto('/settings', { waitUntil: 'networkidle' })
+    await expect(page.locator('main h1')).toBeVisible()
+    expect((await page.locator('main').innerText()).length).toBeGreaterThan(80)
     await page.goto('/no-such-page')
     await expect(page.locator('body')).toContainText(/找不到|404|不存在/)
   })
@@ -605,8 +610,11 @@ test.describe('全功能走查（真实集群）', () => {
     await waitForPods(page)
     const density = page.locator('[role="group"][aria-label="行密度"] button')
     await density.nth(0).click()          // 紧凑
+    // 主题在设置页（侧栏折成轨之后偏好不常驻侧栏），改完回列表看两者都还在。
+    await page.goto('/settings')
     await page.getByRole('button', { name: '暗色' }).first().click()
-    await page.waitForTimeout(500)
+    await page.goto('/pods')
+    await waitForPods(page)
     await page.reload()
     await page.waitForTimeout(900)
     await expect(density.nth(0)).toHaveAttribute('aria-pressed', 'true')

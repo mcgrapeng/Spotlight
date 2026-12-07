@@ -143,7 +143,7 @@
 
   @media (min-width: 768px) {
     :root {
-      --app-header-h: 3.5rem;
+      --app-header-h: 3rem;
       --app-content-pad: 2rem;
     }
   }
@@ -313,6 +313,26 @@
   .lamp-tick {
     background-color: hsl(var(--lamp));
     box-shadow: 0 0 6px hsl(var(--lamp) / 0.7);
+  }
+
+  /* 导航轨上「你在哪」的那道灯 —— 这道光的第三个用处（光标、刻度、这里）。
+     轨只有 52px、里面只有图标：一枚药丸读不出位置，一道贴边的暖光读得出。 */
+  .lamp-edge {
+    position: absolute;
+    left: 0;
+    top: 0.375rem;
+    bottom: 0.375rem;
+    width: 2px;
+    border-radius: 1px;
+    background-color: hsl(var(--lamp));
+    box-shadow: 0 0 8px hsl(var(--lamp) / 0.6);
+  }
+
+  /* 亮色下 --lamp 是给「被照亮的那一行」用的淡底（88% 亮度），2px 的灯条在白底
+     上几乎看不见。亮色下换 warning 的深琥珀，同样的位置、同样的读法。 */
+  :root:not(.dark) .lamp-edge {
+    background-color: hsl(var(--warning));
+    box-shadow: none;
   }
 
   /* ponytail: 浮层的 enter/exit 动画此前落在 CSS initial 的 `ease` 上。

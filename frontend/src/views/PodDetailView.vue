@@ -322,7 +322,7 @@ function searchByName() {
   <div
     v-else-if="pod"
     class="flex flex-col"
-    :style="{ height: 'calc(100dvh - var(--app-chrome-h))' }"
+    :style="{ height: 'calc(100dvh - var(--app-header-h))' }"
   >
     <Tabs v-model="tab" class="flex-1 min-h-0 flex flex-col">
     <!--
@@ -333,7 +333,11 @@ function searchByName() {
       日志只拿到 412px（46%）。分诊板的方向要求日志拿到舞台：身份串、判定、
       动作都收进这一行，事实条留第二行，其余全部给日志。
     -->
-    <div class="flex flex-wrap items-center gap-2 px-1 py-1.5 border-b border-border shrink-0">
+    <!--
+      ponytail: 这一页不套 container（AppLayout 按路由判断），所以两行 chrome
+      自己补 12px 侧距。日志舞台则是全出血的 —— 长行一路顶到视口右缘。
+    -->
+    <div class="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-border shrink-0">
       <Button variant="ghost" size="xs" @click="back" :aria-label="t('pod.backToPods')">
         <template #icon>
           <ArrowLeft :size="14" :stroke-width="1.75" />
@@ -388,7 +392,7 @@ function searchByName() {
 
     <!-- 事实条：重启次数 / 存在时间 / IP 这些关键事实之前全被收在默认折叠的
          「元数据」面板里，标题区只有 namespace · node。现在常驻一行。 -->
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 py-1 border-b border-border shrink-0 text-xs">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1 border-b border-border shrink-0 text-xs">
       <div class="flex items-baseline gap-1.5">
         <span class="text-muted-foreground">{{ t('pod.metaRestarts') }}</span>
         <span

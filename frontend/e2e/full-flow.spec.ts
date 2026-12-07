@@ -89,7 +89,9 @@ test('the sidebar exposes a visible "问 AI" button that opens the AI panel', as
   // 是结构性不可达的。现在侧栏有一个带文字的按钮。
   const ask = page.getByRole('button', { name: '问 AI' })
   await expect(ask).toBeVisible()
-  // 带文字，不是一个只有图标的按钮。
+  // 侧栏默认折成 52px 的轨：按钮还在（图标 + aria-label），文字标签在 hover
+  // 浮出的面板里。所以先量轨态，再 hover 量标签态 —— 两个入口都得在。
+  await page.locator('#sidebar-nav').hover()
   await expect(ask).toHaveText(/问 AI/)
 
   await ask.click()
