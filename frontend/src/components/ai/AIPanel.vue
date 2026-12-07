@@ -22,6 +22,15 @@ import { modelEndpoint } from '@/lib/modelEndpoint'
 import { readApiError } from '@/lib/apiError'
 
 /**
+ * Docked beside the content instead of floating over it.
+ *
+ * On the Pod detail page the panel IS part of the task — you read the logs and
+ * ask about them at the same time — so there it renders without a scrim, does
+ * not trap focus, and the log stage gives up the width instead of being covered.
+ */
+defineProps<{ inline?: boolean }>()
+
+/**
  * The AI panel.
  *
  * Two modes, one component, one result view:
@@ -393,8 +402,11 @@ const answerMeta = computed(() => {
 </script>
 
 <template>
-  <Sheet :open="ai.open" @update:open="(v) => (ai.open = v)">
-    <SheetContent side="right" class="w-full sm:w-[520px] p-0 gap-0">
+  <Sheet :open="ai.open" :modal="!inline" @update:open="(v) => (ai.open = v)">
+    <SheetContent side="right" :inline="inline"
+      :class="inline
+        ? 'p-0 gap-0 sm:max-w-none sm:w-[360px] !top-[var(--app-header-h)] !h-[calc(100dvh-var(--app-header-h))] !border-l !shadow-none'
+        : 'w-full sm:w-[520px] p-0 gap-0'">
       <SheetHeader class="px-4 py-3 border-b border-border">
         <SheetTitle class="flex items-center gap-2">
           <Bot :size="18" :stroke-width="1.75" />

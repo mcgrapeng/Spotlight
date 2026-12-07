@@ -496,6 +496,7 @@ function sevRank(s: string): number {
 
 const severityStrip = computed(() => {
   offsetsVersion.value // 依赖：offsets 变了要重算
+  focusKey.value       // 依赖：光标换了位置要重算
   const gs = groups.value
   const n = gs.length
   const total = offsetsBuf[n] ?? 0
@@ -518,7 +519,11 @@ const severityStrip = computed(() => {
     if (ranks[b] === 0) continue
     marks.push({ top: (b / STRIP_BUCKETS) * 100, kind: ranks[b] >= 3 ? 'error' : 'warn' })
   }
-  return { total, marks }
+  // 「下一个」光标在条上的位置：那一行可能在屏幕外（跟随尾部时第一个 ERROR
+  // 在很上面），但条永远整条可见 —— 光标在哪一眼看得见。
+  const focusIdx = focusKey.value ? gs.findIndex((g) => g.key === focusKey.value) : -1
+  const cursorTop = focusIdx >= 0 && total > 0 ? (offsetsBuf[focusIdx] / total) * 100 : null
+  return { total, marks, cursorTop }
 })
 
 /** Only worth showing when the content actually scrolls. */
@@ -1130,6 +1135,7 @@ function groupHasError(g: Group): boolean {
  * displays a count instead of the error they asked for.
  */
 function revealGroup(g: Group, idx: number): void {
+  flashFocus(g.key)
   const lineIdx = g.lines.findIndex(isErrorLine)
   const within = g.kind === 'run' && lineIdx > 0 ? lineIdx * estSingle : 0
   if (g.kind === 'run' && !g.expanded) {
@@ -1252,6 +1258,35 @@ const SEV_CLASS: Record<string, string> = {
 }
 const SEV_ERROR_KEYS = new Set(['error', 'err', 'critical', 'fatal', 'alert', 'emergency'])
 const SEV_FATAL_KEYS = new Set(['critical', 'fatal', 'alert', 'emergency'])
+
+// ── 「下一个」光标 + 聚焦压暗 ─────────────────────────────────────────────
+// ponytail: 分诊板的签名动作在日志舞台里的样子。
+//
+// 光标常驻在当前视图里第一个 ERROR 上 —— 这是「先看谁」在日志里的答案，
+// 和总览板上那道光标是同一件事。跳到错误（g / 点分布条）时它跟过去，
+// 并且其余行短暂压暗 2.6s：跳过去的那一下，读者要的是「这里」，不是整屏。
+//
+// 声明必须排在 SEV_* 常量之后：下面的 watch 带 immediate，会在 setup 期间
+// 同步跑一次，早于这些 const 的初始化（TDZ）。
+const focusKey = ref<string | null>(null)
+const focusing = ref(false)
+let focusTimer: ReturnType<typeof setTimeout> | null = null
+
+function flashFocus(key: string): void {
+  focusKey.value = key
+  focusing.value = true
+  if (focusTimer) clearTimeout(focusTimer)
+  focusTimer = setTimeout(() => { focusing.value = false }, 2600)
+}
+
+watch(groups, (gs) => {
+  if (gs.length === 0) { focusKey.value = null; return }
+  // 只在光标指向的组消失时重选 —— 流式日志不该让光标乱跳。
+  if (focusKey.value && gs.some((g) => g.key === focusKey.value)) return
+  focusKey.value = gs.find(groupHasError)?.key ?? null
+}, { immediate: true })
+
+onUnmounted(() => { if (focusTimer) clearTimeout(focusTimer) })
 
 function severityBorderFor(s: string): string {
   const k = s.toLowerCase()
@@ -1455,6 +1490,23 @@ function sevBadgeText(s: string): string {
 /** True for a line the classifier could not place — no severity to compare. */
 function isUnknownSeverity(s: string): boolean {
   return s.toLowerCase() === 'unknown'
+}
+
+/**
+ * The solid cell in the severity column — the triage board's contribution.
+ *
+ * A column of cells reads as one colour band when you scan it, which a column
+ * of pills cannot do (every radius breaks the band into sweets). Four colours
+ * only, meaning the same four things everywhere in the product: act now (red)
+ * / look at it (amber) / stable (green) / no level (grey).
+ */
+function acuityCellClass(s: string): string {
+  const k = s.toLowerCase()
+  if (SEV_FATAL_KEYS.has(k) || SEV_ERROR_KEYS.has(k)) return 'bg-error'
+  if (k === 'warn' || k === 'warning') return 'bg-warning'
+  if (k === 'info' || k === 'notice') return 'bg-success'
+  if (k === 'trace' || k === 'debug') return 'bg-muted-foreground/40'
+  return 'bg-muted-foreground/25'
 }
 
 // === Local timezone HH:MM:SS (hover shows UTC + offset) ===
@@ -1803,7 +1855,7 @@ const helpRows = computed(() => [
          （行的形状会随数据变 —— 这是代价：宁可让行跳一下，也不摆一个
          点不动的空档位。）
     -->
-    <div class="flex flex-wrap sm:flex-nowrap items-center gap-1 px-3 py-1.5 border-b border-border bg-muted overflow-x-auto shrink-0 whitespace-nowrap">
+    <div class="flex flex-wrap sm:flex-nowrap items-center gap-1 px-3 py-1 border-b border-border bg-muted overflow-x-auto shrink-0 whitespace-nowrap">
       <button
         type="button"
         :aria-pressed="minSeverity === 0"
@@ -1922,7 +1974,7 @@ const helpRows = computed(() => [
     </div>
 
     <!-- Toolbar -->
-    <div class="flex items-center gap-2 px-3 py-2 border-b border-border bg-background shrink-0">
+    <div class="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-background shrink-0">
       <div class="relative flex-1 min-w-0">
         <Search :size="14" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" :stroke-width="1.75" />
         <Input
@@ -2253,9 +2305,13 @@ const helpRows = computed(() => [
                 'hover:bg-muted/40 transition-colors ease-app dur-fast',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
+                group.key === focusKey && 'lamp-row',
+                focusing && group.key !== focusKey && 'opacity-50',
               )"
-              v-memo="[group.lines[0].raw.content, group.lines[0].raw.severity, jsonExpanded.has(`${group.key}`), group.lines[0].traceId, truncatedExpanded.has(group.lines[0].raw.content), wrapMode, locale, arrivalFlashClass(group), livePulse]"
+              v-memo="[group.lines[0].raw.content, group.lines[0].raw.severity, jsonExpanded.has(`${group.key}`), group.lines[0].traceId, truncatedExpanded.has(group.lines[0].raw.content), wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing]"
             >
+              <!-- 「下一个」光标：常驻在当前视图第一个 ERROR 上。 -->
+              <span v-if="group.key === focusKey" class="next-cursor" aria-hidden="true" />
               <button
                 v-if="group.lines[0].traceId"
                 type="button"
@@ -2283,20 +2339,25 @@ const helpRows = computed(() => [
               </span>
               <!-- Col 2: severity badge (sticky) -->
               <span
-                :class="cn('max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center justify-center font-mono tracking-wide whitespace-nowrap', sevBadgeClass(group.lines[0].raw.severity))"
+                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
                 :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
               >
                 <!--
-                  ponytail: 未识别的行原来印一个「?」。316 行的 ? 列比 17 个 ERROR
-                  还抢眼，而它说的恰恰是「这行没有级别可看」——不该出声。换成一颗
-                  暗点：还认得出「这行没级别」，但它不再跟 ERROR 抢眼睛。
+                  严重度是格子，不是胶囊：实心方块 + 词。方块让整列读成一条
+                  色带，词留给需要确认的人。未识别的行是一颗暗灰格 —— 它说
+                  「这行没有级别」，但不再抢 ERROR 的眼睛。
                 -->
                 <span
-                  v-if="isUnknownSeverity(group.lines[0].raw.severity)"
-                  class="h-1 w-1 rounded-full bg-muted-foreground/40"
+                  class="acuity-cell"
+                  :class="acuityCellClass(group.lines[0].raw.severity)"
                   aria-hidden="true"
                 />
-                <template v-else>{{ sevBadgeText(group.lines[0].raw.severity) }}</template>
+                <span
+                  v-if="!isUnknownSeverity(group.lines[0].raw.severity)"
+                  :class="sevBadgeClass(group.lines[0].raw.severity)"
+                >
+                  {{ sevBadgeText(group.lines[0].raw.severity) }}
+                </span>
               </span>
               <!-- Col 3: content (inline-prefix chips + ANSI-colored text + truncate toggle) -->
               <div class="flex items-baseline gap-2 min-w-0">
@@ -2355,8 +2416,10 @@ const helpRows = computed(() => [
                 'hover:bg-muted/40 transition-colors ease-app dur-fast',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
+                group.key === focusKey && 'lamp-row',
+                focusing && group.key !== focusKey && 'opacity-50',
               )"
-              v-memo="[group.lines.length, group.expanded, group.lines[0].raw.content, group.lines[0].traceId, wrapMode, locale, arrivalFlashClass(group), livePulse]"
+              v-memo="[group.lines.length, group.expanded, group.lines[0].raw.content, group.lines[0].traceId, wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing]"
               role="button"
               tabindex="0"
               :aria-expanded="group.expanded"
@@ -2364,6 +2427,8 @@ const helpRows = computed(() => [
               @keydown.enter.prevent="toggleExpand(group.key)"
               @keydown.space.prevent="toggleExpand(group.key)"
             >
+              <!-- 「下一个」光标：折叠组被聚焦时也要有。 -->
+              <span v-if="group.key === focusKey" class="next-cursor" aria-hidden="true" />
               <button
                 v-if="group.lines[0].traceId"
                 type="button"
@@ -2389,20 +2454,25 @@ const helpRows = computed(() => [
                 {{ fmtLocalTime(group.lines[0].raw.timestamp) }}
               </span>
               <span
-                :class="cn('max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center justify-center font-mono tracking-wide whitespace-nowrap', sevBadgeClass(group.lines[0].raw.severity))"
+                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
                 :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
               >
                 <!--
-                  ponytail: 未识别的行原来印一个「?」。316 行的 ? 列比 17 个 ERROR
-                  还抢眼，而它说的恰恰是「这行没有级别可看」——不该出声。换成一颗
-                  暗点：还认得出「这行没级别」，但它不再跟 ERROR 抢眼睛。
+                  严重度是格子，不是胶囊：实心方块 + 词。方块让整列读成一条
+                  色带，词留给需要确认的人。未识别的行是一颗暗灰格 —— 它说
+                  「这行没有级别」，但不再抢 ERROR 的眼睛。
                 -->
                 <span
-                  v-if="isUnknownSeverity(group.lines[0].raw.severity)"
-                  class="h-1 w-1 rounded-full bg-muted-foreground/40"
+                  class="acuity-cell"
+                  :class="acuityCellClass(group.lines[0].raw.severity)"
                   aria-hidden="true"
                 />
-                <template v-else>{{ sevBadgeText(group.lines[0].raw.severity) }}</template>
+                <span
+                  v-if="!isUnknownSeverity(group.lines[0].raw.severity)"
+                  :class="sevBadgeClass(group.lines[0].raw.severity)"
+                >
+                  {{ sevBadgeText(group.lines[0].raw.severity) }}
+                </span>
               </span>
               <div class="flex items-baseline gap-2 min-w-0">
                 <span
@@ -2527,6 +2597,13 @@ const helpRows = computed(() => [
     >
       <!-- 轨道：整条流都在，所以是一条贯穿的淡线，而不是每个刻度都画底。 -->
       <span class="absolute inset-y-1 right-1 w-px bg-border/70" aria-hidden="true" />
+      <!-- 光标在条上的位置（那一行可能不在屏幕里，但条整条可见）。 -->
+      <span
+        v-if="severityStrip.cursorTop !== null"
+        class="absolute inset-x-0 h-[2px] lamp-tick"
+        :style="{ top: severityStrip.cursorTop + '%' }"
+        aria-hidden="true"
+      />
       <span
         v-for="(m, i) in severityStrip.marks"
         :key="i"

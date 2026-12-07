@@ -93,15 +93,20 @@ describe('DashboardView hero', () => {
     expect(wrapper.text()).not.toContain('287')
   })
 
-  it('待处理区标题不摆数字 —— 它和卡片里的计数打架', async () => {
+  it('the board carries no heading that repeats a count — every row has its own', async () => {
     // 「还有 1 项需要处理」紧挨着「25 个告警事件」：两个数字贴着出现，读
-    // 起来像自相矛盾（到底是 1 还是 25？）。列表就在标题下面，数得出来。
+    // 起来像自相矛盾（到底是 1 还是 25？）。分诊板没有这样的标题 —— 每一行
+    // 自己带自己的数，读者数行就知道有几件事。
     const statsMock = (await import('@/api/endpoints')).podsApi.stats as unknown as ReturnType<typeof vi.fn>
     statsMock.mockResolvedValue(structuredClone(stats))
     const wrapper = mountDashboard()
     await flushPromises()
     expect(wrapper.text()).not.toMatch(/还有 \d+ 项需要处理/)
-    expect(wrapper.text()).toContain('其他待处理')
+    expect(wrapper.text()).not.toContain('其他待处理')
+    const rows = wrapper.findAll('section a')
+    expect(rows.length).toBe(2) // 频繁重启 + 告警：两件事，两行
+    expect(rows[0].text()).toContain('3 个 Pod 频繁重启')
+    expect(rows[1].text()).toContain('25 个 Warning 事件')
   })
 
   it('hides the action card when the hero covers everything', async () => {

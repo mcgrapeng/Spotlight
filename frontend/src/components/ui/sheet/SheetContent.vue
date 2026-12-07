@@ -17,6 +17,8 @@ import { sheetVariants } from "."
 interface SheetContentProps extends DialogContentProps {
   class?: HTMLAttributes["class"]
   side?: SheetVariants["side"]
+  /** Docked beside the content instead of floating over it: no scrim. */
+  inline?: boolean
 }
 
 defineOptions({
@@ -27,7 +29,7 @@ const props = defineProps<SheetContentProps>()
 
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class", "side")
+const delegatedProps = reactiveOmit(props, "class", "side", "inline")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
@@ -35,6 +37,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 <template>
   <DialogPortal>
     <DialogOverlay
+      v-if="!inline"
       class="fixed inset-0 z-50 overlay-scrim data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
     />
     <DialogContent

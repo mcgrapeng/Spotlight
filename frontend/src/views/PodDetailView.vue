@@ -91,6 +91,15 @@ const verdictLabel = computed(() => brokenContainers.value[0]?.reason ?? null)
  * 第一眼看到的是绿色「运行中」。
  */
 const verdictTone = computed(() => podTone(pod.value?.containers ?? []))
+/** The pod's acuity cell — the same four colours the log rows use. */
+const podAcuityCell = computed(() => {
+  const t = verdictTone.value
+  if (t === 'error') return 'bg-error'
+  if (t === 'warning') return 'bg-warning'
+  // podTone returns undefined when every container is healthy — that is the
+  // "stable" case, so the cell is green, not "unknown grey".
+  return 'bg-success'
+})
 
 /**
  * 容器状态的读屏文本：每个容器的名字 + 状态 + 原因。
@@ -315,72 +324,71 @@ function searchByName() {
     class="flex flex-col"
     :style="{ height: 'calc(100dvh - var(--app-chrome-h))' }"
   >
-    <div class="flex items-center mb-1 -ml-2 shrink-0">
-      <Button variant="ghost" size="sm" @click="back">
-        <ArrowLeft :size="14" :stroke-width="1.75" class="mr-1" />
-        {{ t('pod.backToPods') }}
-      </Button>
-    </div>
-
+    <Tabs v-model="tab" class="flex-1 min-h-0 flex flex-col">
     <!--
-      标题是身份串：等宽（DESIGN.md —— 字面量用等宽，读者要拿它敲
-      kubectl），窄屏降一档 + 限两行。这个页面是 log-first 的：390px 下
-      标题折 5 行，日志区就只剩 3 行 —— 标题区必须让位。
+      病历条：返回 + 名字 + 严重度格子 + 判定 + 页签 + 动作，压成一行。
+
+      原来这一带是四层：返回按钮行、PageHeader（26px 标题 + 副标题）、
+      事实条、页签行，再加日志区自己的「容器日志」标题行 —— 视口 900px 里
+      日志只拿到 412px（46%）。分诊板的方向要求日志拿到舞台：身份串、判定、
+      动作都收进这一行，事实条留第二行，其余全部给日志。
     -->
-    <PageHeader
-      :title="pod.name"
-      :subtitle="`${pod.namespace} · ${pod.node || t('pod.unscheduled')}`"
-      title-class="font-mono text-lg sm:text-2xl line-clamp-2"
-      class="shrink-0"
-    >
-      <template #actions>
-        <!--
-          标题区只放一个状态元素，而且坏的时���它不是 phase。
-
-          phase 会撒谎：一个 CrashLoopBackOff 的 Pod，phase 仍然是 Running。
-          所以坏的时候显示判定（故障原因），不坏的时候才显示 phase ——
-          标题区的右上角永远不会是「一片绿 + 真相在两行之下」。
-
-          标签只用原因，不带容器名：390px 上「redis · CrashLoopBackOff」
-          是 165px，加上两个 40px 的按钮就把标题挤成 0 宽（实测过）。
-          哪个容器坏了由事实条的容器组说（它紧挨着「容器 ● 1/2」），
-          两处各说一件事，不重复。
-        -->
-        <ReasonChip
-          v-if="verdictLabel"
-          :term="verdictLabel"
-          tone="error"
-          size="sm"
-          class="mr-2"
-        />
-        <PodStatusPill
-          v-else
-          :phase="pod.phase"
-          :tone-override="verdictTone"
-          class="mr-2"
-        />
-        <Button
-          variant="outline" size="sm" :disabled="favBusy" @click="toggleFavorite"
-          :aria-label="favoriteId !== null ? t('pod.unfavorite') : t('pod.favorite')"
-        >
-          <template #icon>
-            <Star
-              :size="14" :stroke-width="1.75"
-              :class="favoriteId !== null ? 'fill-current text-warning-foreground' : ''"
-            />
-          </template>
-        </Button>
-        <Button variant="outline" size="sm" @click="load" :loading="loading" :aria-label="t('pod.refresh')">
-          <template #icon>
-            <RefreshCw :size="14" :stroke-width="1.75" />
-          </template>
-        </Button>
-      </template>
-    </PageHeader>
+    <div class="flex flex-wrap items-center gap-2 px-1 py-1.5 border-b border-border shrink-0">
+      <Button variant="ghost" size="xs" @click="back" :aria-label="t('pod.backToPods')">
+        <template #icon>
+          <ArrowLeft :size="14" :stroke-width="1.75" />
+        </template>
+      </Button>
+      <!-- 页面标题是 h1：视觉上它只是病历条里的一个名字，但读屏的大纲要它。 -->
+      <h1 class="font-mono text-sm font-semibold text-foreground truncate min-w-0 flex-1 sm:flex-initial">{{ pod.name }}</h1>
+      <span class="acuity-cell" :class="podAcuityCell" aria-hidden="true" />
+      <ReasonChip v-if="verdictLabel" :term="verdictLabel" tone="error" size="xs" />
+      <PodStatusPill v-else :phase="pod.phase" :tone-override="verdictTone" />
+      <span class="hidden xl:inline text-xs text-muted-foreground font-mono truncate">
+        {{ pod.namespace }} · {{ pod.node || t('pod.unscheduled') }}
+      </span>
+      <!--
+        窄屏放不下这一整行（名字 + 判定 + 页签 + 三个动作 ≈ 500px > 390px），
+        所以页签在窄屏另起一行：名字那行保住身份串，页签那行保住导航。
+      -->
+      <TabsList class="order-last basis-full sm:order-none sm:basis-auto sm:ml-auto">
+        <TabsTrigger value="logs">{{ t('pod.tabLogs') }}</TabsTrigger>
+        <TabsTrigger value="events">{{ t('pod.tabEvents') }}</TabsTrigger>
+        <TabsTrigger value="details">{{ t('pod.tabDetails') }}</TabsTrigger>
+      </TabsList>
+      <div class="flex items-center gap-1 sm:ml-1">
+      <Button
+        variant="ghost" size="xs" :disabled="favBusy" @click="toggleFavorite"
+        :aria-label="favoriteId !== null ? t('pod.unfavorite') : t('pod.favorite')"
+      >
+        <template #icon>
+          <Star
+            :size="14" :stroke-width="1.75"
+            :class="favoriteId !== null ? 'fill-current text-warning-foreground' : ''"
+          />
+        </template>
+      </Button>
+      <Button variant="ghost" size="xs" @click="load" :loading="loading" :aria-label="t('pod.refresh')">
+        <template #icon>
+          <RefreshCw :size="14" :stroke-width="1.75" />
+        </template>
+      </Button>
+      <Button
+        variant="ghost" size="xs"
+        :aria-pressed="ai.open"
+        :aria-label="t('pod.aiAnalyze')"
+        @click="ai.open ? ai.close() : openAIAnalyzer()"
+      >
+        <template #icon>
+          <Bot :size="14" :stroke-width="1.75" />
+        </template>
+      </Button>
+      </div>
+    </div>
 
     <!-- 事实条：重启次数 / 存在时间 / IP 这些关键事实之前全被收在默认折叠的
          「元数据」面板里，标题区只有 namespace · node。现在常驻一行。 -->
-    <div class="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border shrink-0 text-xs">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 py-1 border-b border-border shrink-0 text-xs">
       <div class="flex items-baseline gap-1.5">
         <span class="text-muted-foreground">{{ t('pod.metaRestarts') }}</span>
         <span
@@ -440,24 +448,15 @@ function searchByName() {
       />
     </div>
 
-    <div class="flex-1 min-h-0 mt-4 flex flex-col">
-        <Tabs v-model="tab" class="w-full flex-1 min-h-0 flex flex-col">
-          <TabsList class="self-start">
-            <TabsTrigger value="logs">{{ t('pod.tabLogs') }}</TabsTrigger>
-            <TabsTrigger value="events">{{ t('pod.tabEvents') }}</TabsTrigger>
-            <TabsTrigger value="details">{{ t('pod.tabDetails') }}</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="logs" class="mt-2 flex-1 min-h-0 flex flex-col">
-            <div class="flex items-center justify-between mb-2 shrink-0">
-              <h2 class="text-sm font-semibold">{{ t('pod.containerLogs') }}</h2>
-              <Button variant="outline" size="sm" @click="openAIAnalyzer">
-                <Bot :size="14" :stroke-width="1.75" class="mr-1" />
-                {{ t('pod.aiAnalyze') }}
-              </Button>
-            </div>
-            <!-- 日志区吃掉全部剩余高度：6 行时下面没有空洞，5000 行时也不用滚外层。 -->
-            <div class="flex-1 min-h-0">
+      <!--
+        工作区：日志舞台占满剩余高度。AI 面板停靠在视口右侧（无遮罩、非模态），
+        它打开时这里让出 360px —— 「看着日志问问题」不该是弹层。
+      -->
+      <div class="flex-1 min-h-0 flex" :class="ai.open ? 'pr-[360px]' : ''">
+        <div class="flex-1 min-w-0 min-h-0 flex flex-col">
+          <TabsContent value="logs" class="flex-1 min-h-0 flex flex-col">
+            <!-- 视觉上不给它位置（那一行原来吃掉 40px），读屏的大纲仍然要有。 -->
+            <h2 class="sr-only">{{ t('pod.containerLogs') }}</h2>
               <LogViewer
                 :lines="logLines"
                 v-model:streaming="logStreaming"
@@ -473,10 +472,9 @@ function searchByName() {
                 @consume-unread="logUnread = 0"
                 @retry="logStart"
               />
-            </div>
           </TabsContent>
 
-          <TabsContent value="events" class="mt-2 flex-1 min-h-0 overflow-y-auto">
+          <TabsContent value="events" class="flex-1 min-h-0 overflow-y-auto">
             <LoadingState v-if="podEventsLoading && podEvents.length === 0" :message="t('pod.loadingEvents')" />
             <EmptyState
               v-else-if="!podEventsLoading && podEvents.length === 0"
@@ -524,7 +522,7 @@ function searchByName() {
           </TabsContent>
 
           <!-- 详情：逐个容器的镜像 / 状态 / reason，以及事实条上放不下的字段。 -->
-          <TabsContent value="details" class="mt-2 flex-1 min-h-0 overflow-y-auto">
+          <TabsContent value="details" class="flex-1 min-h-0 overflow-y-auto">
             <Card class="p-0">
               <CardContent class="p-4">
                 <h2 class="text-sm font-semibold mb-3">{{ t('pod.containers', { count: pod.containers.length }) }}</h2>
@@ -579,8 +577,8 @@ function searchByName() {
               </CardContent>
             </Card>
           </TabsContent>
-        </Tabs>
-    </div>
-
+        </div>
+      </div>
+    </Tabs>
   </div>
 </template>

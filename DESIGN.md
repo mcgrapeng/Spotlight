@@ -2,13 +2,15 @@
 name: Spotlight
 description: 一个会替你想事情的 Kubernetes 驾驶舱
 colors:
-  # —— 中性层：石墨（240 色相，几乎无色偏）——
-  cockpit-dark: "#131316"
-  cockpit-card: "#1B1B1D"
-  cockpit-muted: "#27272A"
-  cockpit-ink: "#F5F5F5"
-  cockpit-ink-dim: "#9F9FA8"
-  cockpit-line: "#313135"
+  # —— 中性层：墨底 / 板面（216 色相，比中性灰多一层冷蓝）——
+  cockpit-dark: "#0B0E13"
+  cockpit-card: "#151A22"
+  cockpit-muted: "#222831"
+  cockpit-ink: "#EEF1F5"
+  cockpit-ink-dim: "#A6ADB9"
+  cockpit-line: "#2B323D"
+  cockpit-rail: "#10151E"
+  cockpit-lamp: "#FFD9A8"
   # —— 信号层：状态色只在表达状态时出现 ——
   signal-ok: "#4ACF7B"
   signal-watch: "#F5B13D"
@@ -25,31 +27,31 @@ colors:
   daylight-fault: "#D32222"
 typography:
   display:
-    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
+    fontFamily: "Geist, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
     fontSize: "3rem"
     fontWeight: 700
     lineHeight: 1.05
     letterSpacing: "-0.025em"
   headline:
-    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
+    fontFamily: "Geist, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
     fontSize: "1.625rem"
     fontWeight: 700
     lineHeight: 1.15
     letterSpacing: "-0.02em"
   title:
-    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
+    fontFamily: "Geist, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
     fontSize: "0.875rem"
     fontWeight: 600
     lineHeight: 1.5
     letterSpacing: "0em"
   body:
-    fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
+    fontFamily: "Geist, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif"
     fontSize: "0.875rem"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "0em"
   label:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontFamily: "Geist Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
     fontSize: "0.75rem"
     fontWeight: 500
     lineHeight: 1.333
@@ -115,9 +117,9 @@ components:
 
 这个产品的主要场景是凌晨三点：一个人，一块屏，一堆正在出问题的 Pod。所以视觉系统是按「驾驶舱」而不是「控制台」建的——仪表盘不发��，但该亮的就亮；信息密度高，但每一处密度都换来了一个可扫读的判断。
 
-机舱隐喻决定了三件事。其一，底色是石墨而非纯黑：纯黑在 OLED 上边缘发硬，240 色相的深灰（`#131316`）给了眼睛一个可以停下来的面。其二，前景不是纯白：纯白在暗底上会发光，`#F5F5F5` 是灯照在仪表上的亮度，不是探照灯。其三，**颜色是信号，不是装饰**——石墨层完全不携带色相，只有当某个东西需要被看见时，它才从石墨里亮起来：绿是就绪，琥珀是"需要人看一眼"，红是坏了。琥珀与红的分工尤其克制：琥珀表示"注意但没坏"，红表示"坏了"，两者不共用色相区间，所以扫一眼就分得清。
+机舱隐喻决定了三件事。其一，底色是石墨而非纯黑：纯黑在 OLED 上边缘发硬，216 色相的墨色（`#0B0E13`）给了眼睛一个可以停下来的面。其二，前景不是纯白：纯白在暗底上会发光，`#F5F5F5` 是灯照在仪表上的亮度，不是探照灯。其三，**颜色是信号，不是装饰**——石墨层完全不携带色相，只有当某个东西需要被看见时，它才从石墨里亮起来：绿是就绪，琥珀是"需要人看一眼"，红是坏了。琥珀与红的分工尤其克制：琥珀表示"注意但没坏"，红表示"坏了"，两者不共用色相区间，所以扫一眼就分得清。
 
-整个系统因此只有一种"响亮"的声音，而且它被留给了一件事：屏幕上最该被看见的那一个数字。仪表盘把 48px 给一个数字、把其余 700px 给了 12px 的灰色列表——这不是失衡，这是刻意的：机舱里仪表和标签的亮度比是固定的，标签从来不跟仪表抢注意力。
+整个系统因此只有一种"响亮"的声音，而且它被留给了一件事：**屏幕上最该被看见的那一个**。分诊板把灯光色给第一行（现在该处理的那件事）并在它左缘贴一道光标；日志舞台把光标停在第一个 ERROR 上。其余全部让位——这不是失衡，这是刻意的：机舱里仪表和标签的亮度比是固定的，标签从来不跟仪表抢注意力。
 
 **Key Characteristics:**
 - **石墨底 + 极少量信号色**：99% 的像素不带色相，状态色只在表达状态时出现
@@ -136,12 +138,13 @@ components:
 
 ### Neutral
 
-- **石墨底** (`#131316` 暗色 / `#FAFAFA` 亮色)：页面背景。近黑但不纯黑。
-- **石墨面板** (`#1B1B1D` 暗色 / `#FFFFFF` 亮色)：卡片、弹层。
-- **石墨次级** (`#27272A` 暗色 / `#F4F4F5` 亮色)：表格斑马纹、内嵌区域、芯片底。
-- **石墨字** (`#F5F5F5` 暗色 / `#18181B` 亮色)：正文与标题。
-- **石墨次字** (`#9F9FA8` 暗色 / `#4E4E56` 亮色)：次要文字。暗色下是 64% 亮度、亮色下是 32% 亮度，两边都在自己的表面上过 4.5:1。
-- **石墨线** (`#313135` 暗色 / `#E4E4E7` 亮色)：所有边框。
+- **墨底** (`#0B0E13` 暗色 / `#FAFAFA` 亮色)：页面背景。近黑但不纯黑，比原来的中性灰多一层冷蓝 —— 底与板的层级差因此读得出来。
+- **板面** (`#151A22` 暗色 / `#FFFFFF` 亮色)：卡片、弹层、日志舞台。
+- **石墨次级** (`#222831` 暗色 / `#F4F4F5` 亮色)：表格斑马纹、内嵌区域、芯片底。
+- **石墨字** (`#EEF1F5` 暗色 / `#18181B` 亮色)：正文与标题。
+- **石墨次字** (`#A6ADB9` 暗色 / `#4E4E56` 亮色)：次要文字。两边都在自己的表面上过 4.5:1。
+- **石墨线** (`#2B323D` 暗色 / `#E4E4E7` 亮色)：所有边框。
+- **承诺色轨** (`#10151E` 暗色 / `#FFFFFF` 亮色)：侧边栏。**外壳必须有颜色，不能又一块灰** —— 导航在这里，产品的工作面在墨底上，两者一眼分得开。
 
 ### 状态信号
 
@@ -149,6 +152,7 @@ components:
 - **警示琥珀** (`#F5B13D` 暗色 / `#986206` 亮色)：需要人看一眼。**注意**：它不表示"坏了"。琥珀与红的色相被刻意拉开（38° vs 0°），不撞色。
 - **故障红** (`#EF6161` 暗色 / `#D32222` 亮色)：失败、被拒绝、需要行动。
 - **信息蓝** (`#5996F7` 暗色 / `#0B60EA` 亮色)：中性信息，不带情绪。
+- **灯光** (`#FFD9A8` 暗色 / `#FFEBC8` 亮色)：**只给「现在该处理的那一个」** —— 分诊板的第一行、日志里光标所在的那一行、以及光标本身。它不是第五个状态色：它标记的是「注意力该落在这里」，与红/琥珀/绿回答的是不同的问题。
 
 ### Named Rules
 
@@ -156,7 +160,11 @@ components:
 
 **The Row Speaks First.** 列表行的底色跟着**判定**走，不跟 phase 走：坏了的行染红、起来但没就绪的行染琥珀、健康的行是平的。phase 会撒谎（CrashLoopBackOff 的 Pod phase 还是 Running），按 phase 染色的结果是真正坏掉的行没有任何标记。健康行悬停用中性色——绿色是就绪信号，拿去当悬停装饰等于把信号稀释掉。
 
-**The One Bright Thing Rule.** 一屏里只有一个元素可以是最亮的：总览页那个 48px 的数字。其余全部让位。机舱里仪表和标签的亮度比是固定的。
+**The One Bright Thing Rule.** 一屏里只有一个元素可以是最亮的：**「下一个」光标与它照亮的那一行**。分诊板把第一行（现在该处理的那一件事）用灯光色照亮并贴一道光标；日志舞台把光标停在当前视图第一个 ERROR 上。跳到错误（`g` / 点分布条）时其余行短暂压暗 2.6s —— 跳过去的那一下，读者要的是「这里」，不是整屏。
+
+**The Acuity Cell Rule.** 严重度是**实心格子**，不是胶囊。一列格子扫视时读成一条色带；一列胶囊的圆角会把它打散成一颗颗糖豆。四个颜色只说四件事：立即处理（红）/ 需要看一眼（琥珀）/ 稳定（绿）/ 没有级别（灰）。格子旁边保留那个词，给需要确认的人。
+
+**The Verdict Cell Rule.** 同一个对象的严重度格子在全局只有一种颜色：Pod 列表的行、总览的板、病历条、日志行 —— 都走 `lib/container.ts` 的判定与同一套四色。不允许某处用胶囊、另一处用圆点。
 
 **The Phase Is Not The Verdict Rule.** 颜色跟着"这个对象现在怎么样"走，不跟着 Kubernetes 的字段值走。一个 phase 是 Running 但容器在 CrashLoopBackOff 的 Pod，必须显示成红色——phase 会撒谎，判定不会。
 
@@ -164,15 +172,19 @@ components:
 
 ## Typography
 
-**Display Font:** Inter（自托管 latin 子集，回退 PingFang SC / Microsoft YaHei）
-**Body Font:** Inter（同上）
-**Label/Mono Font:** JetBrains Mono（自托管）
+**Display Font:** Geist（自托管可变字重 woff2，回退 PingFang SC / Microsoft YaHei）
+**Body Font:** Geist（同上）
+**Label/Mono Font:** Geist Mono（自托管可变字重）
 
-**Character:** 单一无衬线家族承担全部文本角色——这是产品界面，不是品牌页，不需要 display/body 的字体配对。中文回落 PingFang SC，而 PingFang 没有真正的 600 字重，所以 `font-synthesis: none` 关掉了合成粗体，否则中文标题会比同级的英文标题看着更重。等宽字体只给"是字面量"的场合：Pod 名、节点名、IP、容器名、重启次数——这些值在表格里要能上下对齐，而那是按 JetBrains Mono 的度量设计的。
+**Character:** 单一无衬线家族承担全部文本角色——这是产品界面，不是品牌页，不需要 display/body 的字体配对。中文回落 PingFang SC，而 PingFang 没有真正的 600 字重，所以 `font-synthesis: none` 关掉了合成粗体，否则中文标题会比同级的英文标题看着更重。等宽字体只给"是字面量"的场合：Pod 名、节点名、IP、容器名、重启次数——这些值在表格里要能上下对齐，而那是按 Geist Mono 的度量设计的。
+
+**为什么是 Geist 而不是 Inter：** Inter 是"每个 AI 生成的界面都用它"的那张脸；一个凌晨三点要被人记住的值班工具需要一点性格。Geist 是一副有棱角的新无衬线，Geist Mono 与它同源，等宽列的度量仍然对得上。
+
+**用可变字重而不是四个静态档：** 字重是连续的（100–900），层级差可以细到 450 / 510 / 590 这种非整数档 —— 「只有 400 和 700」的界面读起来只有两级。
 
 ### Hierarchy
 
-- **Display** (700, 3rem/48px 桌面 · 2.75rem/44px 移动, 1.05)：只出现在总览页那个"最该管的一件事"的数字上。`tabular-nums` 让它跳动时不左右晃。
+- **Display** (700, 3rem/48px)：**当前没有使用者**。分诊板把「最该管的一件事」的数字放在第一行，用 30px（`text-2xl md:text-3xl`）+ `tabular-nums` —— 那一行还要放判定、原因和「去看看」，48px 会把行撑成一张卡。
 - **Headline** (700, 1.625rem/26px, 1.15)：页面标题（PageHeader 的 h1）与卡片主标题。
 - **Title** (600, 0.875rem/14px, 1.5)：小节标题、表格列组标题。
 - **Body** (400, 0.875rem/14px, 1.5)：正文、表格内容、事件消息。事件消息用 16px——它是事件页真正要读的内容。
@@ -188,9 +200,13 @@ components:
 
 **容器：** `max-width: 1400px`，居中，水平 padding 1rem（`2xl` 断点起 1.5rem）。页面纵向 padding 是 1.5rem（移动）/ 2rem（`md` 起）。
 
-**外壳模型：** 顶栏固定高（`h-14` 桌面端），内容区吃掉剩余高度。Pod 详情页是 log-first 布局——它把自己撑到视口高度，日志区拿全部剩余空间，元数据收成一条事实条。顶栏高度通过 `--app-header-h` 变量暴露给页面，值由 AppHeader 用 ResizeObserver 实测写入（移动端顶栏是两行 grid，写死常量会算错）。
+**外壳模型：** 顶栏固定高（`h-14` 桌面端），内容区吃掉剩余高度。侧栏 `184px`（折叠态 64px），行高 32px、图标 16px —— 侧栏是「去哪里」，不是控制台。
 
-**断点：** `sm: 640px` · `md: 768px` · `lg: 1024px` · `xl: 1280px` · `2xl: 1400px`。
+**Pod 详情是 log-first 的舞台：** 页面只有两行 chrome —— **病历条**（返回 / Pod 名 h1 / 一枚严重度格子 / 判定 / 页签 / 收藏·刷新·AI）与**事实条**（重启 / 存在时间 / IP / 属主 / 容器 / Pod 级 reason）。其余全部给日志：1440×900 下日志舞台 591px（视口的 66%）。日志舞台右缘有一条严重度分布条（点击/拖拽/方向键跳转，与滚动位置同一套像素坐标）。**AI 分析停靠在右侧**（无遮罩、非模态），打开时日志让出 360px 但仍可滚动 —— 「看着日志问问题」不是弹层。
+
+**总览是分诊板：** 一块板回答「先看谁」。第一个动作在最上面（光标 + 灯光行 + 它的数字 + 去看看），其余动作按严重度排在下面，阶段分布收成板底一条。
+
+**断点：** `sm: 640px` · `md: 768px` · `lg: 1024px` · `xl: 1280px` · `2xl: 1400px`。窄屏（<640px）病历条折成两行：名字那行保住身份串，页签那行保住导航。
 
 **密度：** 表格有三档行密度（紧凑 / 标准 / 宽松），读者可以按当天的工作时长切换，而不是由产品替他决定。
 
@@ -198,7 +214,7 @@ components:
 
 ## Elevation & Depth
 
-**色调分层，阴影仅作响应。** 表面在静止时靠底色深浅差分层：页面底（`#131316`）→ 卡片（`#1B1B1D`）→ 内嵌区（`#27272A`）。阴影只在两种时刻出现：浮层离开页面平面时（弹窗、下拉、AI 侧滑面板、移动抽屉），以及元素响应交互时（悬停）。静止的卡片没有阴影——一张永远浮着的卡片会让整个界面看起来像贴纸。
+**色调分层，阴影仅作响应。** 表面在静止时靠底色深浅差分层：页面底（`#0B0E13`）→ 板面（`#151A22`）→ 内嵌区（`#222831`）。阴影只在两种时刻出现：浮层离开页面平面时（弹窗、下拉、AI 侧滑面板、移动抽屉），以及元素响应交互时（悬停）。静止的卡片没有阴影——一张永远浮着的卡片会让整个界面看起来像贴纸。
 
 ### Shadow Vocabulary
 
@@ -238,7 +254,7 @@ components:
 ### Cards / Containers
 
 - **Corner Style:** 12px（`rounded-card`）。
-- **Background:** 暗色下 `#1B1B1D`，亮色下 `#FFFFFF`。
+- **Background:** 暗色下 `#151A22`，亮色下 `#FFFFFF`。
 - **Shadow Strategy:** 无阴影（见 Elevation）。深度来自与页面底的色差。
 - **Border:** 1px `--border`。
 - **Internal Padding:** 表格类卡片是 `p-0`（内容自己排版，16 处）；内容型卡片 16px（`p-4`）到 20px（`p-5`）。
@@ -263,6 +279,20 @@ components:
 - **判定优先于 phase:** 状态胶囊（`PodStatusPill`）的**色调**跟着容器的判定走，标签仍然是 phase。phase=Running 的 Pod 可能一塌糊涂——phase 只说「至少一个容器在跑」。凌晨三点扫这一列是最高频的动作，它必须承载判定。
 - **健康的不出声（列表）:** Pod 列表里，**健康且在跑**的 Pod 不显示状态胶囊——290 行里 273 行都是它，每行一枚描边绿胶囊就是一面绿墙，把真正坏掉的那几个埋在几页之外。胶囊只在有话可说时出现：判定偏离健康（坏了/要人看一眼），或 phase 不是 Running（等待中、已成功同样是读者要读的事实）。判定从不下场：读不到容器状态时显示胶囊，不装作一切正常。Pod 详情页相反——那里只有一个对象，胶囊就是标题区唯一的状态元素。
 - **可访问性:** 一组状态点必须带一个能说清状态的名字（`role="img"` + `aria-label`，例如 `redis: waiting (ImagePullBackOff)`）。纯靠颜色传达的状态对读屏用户等于没有。
+
+### Acuity Cell
+
+- **Shape:** 8×8px 实心方块，`border-radius: 2px`，无边框。旁边的词保留（`ERROR` / `WARN` / `INFO` / `[D]`）。
+- **语义（只有四件事）:** 红 = 立即处理；琥珀 = 需要看一眼；绿 = 稳定；灰 = 没有级别可看（未识别 / debug / trace）。
+- **为什么不是胶囊:** 一列格子扫视时读成一条色带；一列胶囊的圆角把它打散成一颗颗糖豆。未识别的行以前印一个 `?`，316 行的 `?` 列比 17 个 ERROR 还抢眼，而它说的恰恰是「这行没有级别」——现在它只是一颗暗灰格。
+- **一致性:** 同一个对象在全局只有一种颜色：Pod 列表的行、总览的板、病历条、日志行，都走同一套四色与同一份判定。
+
+### The Next Cursor
+
+- **Shape:** 贴在行左缘的 3px 暖光（`--lamp`）+ 该行 7% 的灯光底。分布条上有同一个光标的刻度。
+- **语义:** 全界面**只有一个**。它标记「现在该处理的那一个」：分诊板的第一行；日志舞台里当前视图的第一个 ERROR。
+- **聚焦压暗:** 跳到错误（`g` / 点分布条）时，其余行压到 50% 持续 2.6s，然后恢复 —— 跳过去的那一下，读者要的是「这里」，不是整屏。
+- **不在屏幕里也要看得见:** 光标指向的行可能在屏幕外（跟随尾部时第一个 ERROR 在很上面），所以分布条上永远有它的刻度。
 
 ### Term Explanation Chip
 

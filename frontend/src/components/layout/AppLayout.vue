@@ -82,7 +82,7 @@ useKeyboardShortcuts(() => [
       <aside
         v-if="!isMobile"
         class="shrink-0 border-r border-sidebar-border bg-sidebar transition-[width] ease-app dur-base overflow-hidden"
-        :class="collapsed ? 'w-16' : 'w-[200px]'"
+        :class="collapsed ? 'w-16' : 'w-[184px]'"
         :aria-label="t('nav.main')"
       >
         <nav

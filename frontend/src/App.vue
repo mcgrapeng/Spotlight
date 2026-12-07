@@ -17,6 +17,9 @@ const { resolved: theme } = useTheme()
 // 侧栏 + 集群/namespace 选择器 + 语言切换器 —— 一个他还进不去的应用的导航。
 // 功能上也不对：未登录时能浏览集群上下文。
 const isBareRoute = computed(() => route.name === 'login')
+// Pod 详情页把 AI 面板停靠在日志舞台右侧（不遮罩、不模态），
+// 因为「看着日志做分析」是这一页的核心动作，不是弹层。
+const isDockedAi = computed(() => route.name === 'pod-detail')
 
 onMounted(async () => {
   // restore() now runs in the store body, so a consumer reading activeCluster
@@ -35,7 +38,7 @@ onMounted(async () => {
   </AppLayout>
 
   <CommandPalette v-if="!isBareRoute" />
-  <AIPanel v-if="!isBareRoute" />
+  <AIPanel v-if="!isBareRoute" :inline="isDockedAi" />
 
   <Toaster position="bottom-right" :theme="theme" />
 </template>

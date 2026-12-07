@@ -126,12 +126,14 @@ test('Dashboard leads with the one thing to handle, then the counts', async ({ p
   // Page title reflects the active cluster (mocked: demo-cluster).
   await expect(pageTitle(page)).toContainText(/demo-cluster|总览/)
 
-  // The hero answers "what is the one thing to handle", not "what is the
+  // The board answers "what is the one thing to handle", not "what is the
   // health score". The health percentage is gone: it could not go red,
   // because a pod that has crash-looped 21,320 times is still phase=Running,
   // so the number kept saying everything was fine while the screen beneath
   // it listed three pods restarting in a loop.
-  await expect(page.getByText('最该管的一件事', { exact: true }).first()).toBeVisible()
+  //
+  // 它现在是分诊板的第一行（被灯照亮 + 左缘光标），旧 hero 的眉标已经并进去。
+  await expect(page.locator('.lamp-row').first()).toBeVisible()
   // The hero's big slot is the NUMBER of that thing, not a phrase. The
   // "258 / 287 个 Pod 处于 Running" line this used to assert was deleted
   // in round 3: the same numbers live in the phase legend, and repeating
@@ -157,7 +159,7 @@ test('Dashboard leads with the one thing to handle, then the counts', async ({ p
 
   // Refresh button visible + clickable, doesn't crash.
   await page.getByRole('button', { name: '刷新' }).first().click()
-  await expect(page.getByText('最该管的一件事', { exact: true }).first()).toBeVisible()
+  await expect(page.locator('.lamp-row').first()).toBeVisible()
 
   expect(filterCritical(errors)).toHaveLength(0)
 })

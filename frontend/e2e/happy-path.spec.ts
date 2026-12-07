@@ -21,7 +21,9 @@ test.describe('Happy path — login → dashboard → pods → log filter → AI
     // Wait for the stats response body to be parsed and rendered. The mock
     // returns total_pods=287, so 287 must appear after Vue's render cycle.
     await expect(page.getByText('287').first()).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText('最该管的一件事', { exact: true }).first()).toBeVisible()
+    // 首屏主位是分诊板的第一行「下一个动作」（被灯照亮 + 左缘光标），不是
+    // 健康分 —— 旧 hero 的眉标「最该管的一件事」已经并进这一行。
+    await expect(page.locator('.lamp-row').first()).toBeVisible()
     await expect(page.getByRole('heading', { name: '频繁重启', exact: true })).toBeVisible()
   })
 test('navigate to Pods → Pod detail → log history loads', async ({ page }) => {

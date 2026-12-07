@@ -65,7 +65,8 @@ describe('PodDetailView', () => {
     })
     await flushPromises()
     expect(wrapper.text()).toContain('cache-001')
-    expect(wrapper.text()).toContain('返回 Pod 列表')
+    // 返回按钮在病历条里是纯图标（那一行要省地方），出路靠可访问名字给出来。
+    expect(wrapper.find('button[aria-label="返回 Pod 列表"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('node-1')
   })
 
@@ -97,10 +98,10 @@ describe('PodDetailView', () => {
     }))
   })
 
-  it('gives the pod name a two-line, monospace treatment so it cannot eat the log', async () => {
+  it('gives the pod name a one-line, monospace treatment so it cannot eat the log', async () => {
     // 390px 下 Pod 名折 5 行，日志只剩 3 行 —— 这个页面是 log-first 的，
-    // 标题区必须让位。名字是字面量（读者要拿去敲 kubectl），按
-    // DESIGN.md 用等宽；两行截断是兜底（超长名字不至于顶掉日志区）。
+    // 标题区必须让位。名字是字面量（读者要拿去敲 kubectl），按 DESIGN.md
+    // 用等宽。病历条只有一行，所以名字截断到一行（原来是两行）。
     const wrapper = mount(PodDetailView, {
       global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n, createPinia()] },
     })
@@ -108,7 +109,7 @@ describe('PodDetailView', () => {
     const h1 = wrapper.find('h1')
     expect(h1.exists()).toBe(true)
     expect(h1.classes()).toContain('font-mono')
-    expect(h1.classes()).toContain('line-clamp-2')
+    expect(h1.classes()).toContain('truncate')
   })
 })
 
@@ -162,25 +163,23 @@ describe('PodDetailView failure reporting', () => {
     expect(group.attributes('aria-label')).toContain('CrashLoopBackOff')
   })
 
-  it('puts the failure verdict in the title bar, not the phase', async () => {
+  it('puts the failure verdict in the chart strip, not the phase', async () => {
     // phase 会撒谎：一个 CrashLoopBackOff 的 Pod，phase 仍然是 Running。
-    // 标题区的右上角是读者第一眼看到的东西，它不能是一片绿。
+    // 病历条是读者第一眼看到的东西，它不能是一片绿。
     //
     // 标签不带容器名：390px 上「redis · CrashLoopBackOff」是 165px，
     // 加上两个 40px 的按钮就把标题挤成 0 宽（实测过）。哪个容器坏了
     // 由事实条的容器组说。
     const wrapper = await mountWith(CRASH_LOOPING)
-    const header = wrapper.find('header')
-    expect(header.exists()).toBe(true)
-    expect(header.text()).toContain('CrashLoopBackOff')
+    const strip = wrapper.find('h1').element.parentElement as HTMLElement
+    expect(strip).toBeTruthy()
+    expect(strip.textContent).toContain('CrashLoopBackOff')
     // The phase pill is replaced, not joined by a green "Running".
-    expect(header.text()).not.toContain('运行中')
+    expect(strip.textContent).not.toContain('运行中')
     // No container name in the headline chip — that is what made it 165px.
-    // 芯片是那枚 button 本身（ReasonChip 直接用 chipClasses 渲染它），
-    // 所以找 button 而不是 span。
-    const chip = header.findAll('button').find((b) => b.text() === 'CrashLoopBackOff')
+    const chip = [...strip.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'CrashLoopBackOff')
     expect(chip).toBeTruthy()
-    expect(chip!.text()).not.toContain('redis')
+    expect(chip!.textContent).not.toContain('redis')
   })
 
   it('surfaces the pod-level reason separately from the container verdict', async () => {

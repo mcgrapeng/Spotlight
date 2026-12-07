@@ -447,116 +447,77 @@ const recentActivity = computed(() => {
     </PageHeader>
 
     <!--
-      Hero：整个首屏只回答一个问题 —— 现在最该管的是什么。
-      之前主位是 48px 的健康度 + 一句判定「一切正常」：一个变不了红的数字
-      （重启 21,320 次的 Pod phase 还是 Running）持续把注意力从故障上拿走，
-      往下两行就是「3 个 Pod 频繁重启 / 最高 21,320 次重启」。
-      现在主位是 actionItems[0] 的数字，48px 配数字不配短语。
+      分诊板：这一屏只回答「先看谁」。
+
+      原来是两张卡：一张 48px 大数字的 hero（左边数字、右边阶段条，中间空
+      一大片），一张行动项卡。分诊板把它们合成一块板 —— 下一个动作在最上面，
+      唯一的光标 + 被灯照亮的那一行；其余行动项按严重度排在下面；阶段分布
+      收成板底的一条。密度上去了，焦点更准。
     -->
-    <Card class="p-0 mb-4">
-      <CardContent class="p-5">
-        <div class="flex flex-col lg:flex-row lg:items-center gap-6">
-          <div class="lg:flex-1 min-w-0">
-            <div class="text-xs text-muted-foreground tracking-wide mb-2">{{ t('dashboard.heroEyebrow') }}</div>
-            <!-- ponytail: 没有 action item 时用 34px 而不是 48px ——
-                 「一切正常」是这一屏里唯一不需要抢注意力的信息。 -->
-            <div
-              v-if="heroMetric"
-              class="flex items-baseline gap-2"
-            >
-              <span
-                :key="heroValueKey"
-                class="text-4xl md:text-5xl font-bold tabular-nums tracking-tight leading-[1.05] break-words"
-                :class="[heroTone, heroValueKey > 0 ? 'animate-value-in' : '']"
-              >{{ heroMetric.value }}</span>
-              <span class="text-xl font-semibold" :class="heroTone">{{ heroMetric.unit }}</span>
-            </div>
-            <h2
-              v-else
-              class="text-3xl font-bold tracking-tight leading-[1.15]"
-              :class="heroTone"
-            >{{ heroTitle }}</h2>
-            <div v-if="heroAction" class="mt-1.5 text-base font-semibold text-foreground">
-              {{ heroTitle }}
-            </div>
-            <p class="mt-1 text-sm text-muted-foreground">{{ heroDetail }}</p>
-            <router-link
-              v-if="heroAction"
-              :to="heroAction.link"
-              class="mt-3 inline-flex items-center gap-1 rounded-sm text-sm font-medium text-foreground transition-colors ease-app dur-fast hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              {{ t('dashboard.heroOpen') }}
-              <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
-            </router-link>
+    <section class="mb-4 rounded-card border border-border bg-card overflow-hidden">
+      <router-link
+        v-if="heroAction"
+        :to="heroAction.link"
+        class="relative flex items-center gap-3 px-4 py-3 border-b border-border lamp-row transition-colors ease-app dur-fast hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <span class="next-cursor" aria-hidden="true" />
+        <span
+          class="acuity-cell"
+          :class="heroAction.severity === 'critical' ? 'bg-error' : 'bg-warning'"
+          aria-hidden="true"
+        />
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-semibold text-foreground">{{ heroTitle }}</div>
+          <div class="text-xs text-muted-foreground truncate">{{ heroDetail }}</div>
+        </div>
+        <span
+          v-if="heroMetric"
+          :key="heroValueKey"
+          class="font-mono tabular-nums text-2xl md:text-3xl font-bold tracking-tight shrink-0"
+          :class="[heroTone, heroValueKey > 0 ? 'animate-value-in' : '']"
+        >{{ heroMetric.value }}</span>
+        <span v-if="heroMetric" class="text-xs text-muted-foreground shrink-0">{{ heroMetric.unit }}</span>
+        <span class="inline-flex items-center gap-1 text-xs font-medium text-foreground shrink-0">
+          {{ t('dashboard.heroOpen') }}
+          <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
+        </span>
+      </router-link>
+      <div v-else class="px-4 py-3 border-b border-border">
+        <div class="text-sm font-semibold" :class="heroTone">{{ heroTitle }}</div>
+        <p class="text-xs text-muted-foreground mt-0.5">{{ heroDetail }}</p>
+      </div>
+
+      <router-link
+        v-for="(item, i) in restItems"
+        :key="i"
+        :to="item.link"
+        class="flex items-center gap-3 px-4 py-2.5 border-b border-border transition-colors ease-app dur-fast hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <span
+          class="acuity-cell"
+          :class="item.severity === 'critical' ? 'bg-error' : 'bg-warning'"
+          aria-hidden="true"
+        />
+        <div class="flex-1 min-w-0">
+          <div class="text-sm">{{ item.label }}</div>
+          <div class="text-xs text-muted-foreground truncate">{{ item.detail }}</div>
+        </div>
+        <span class="font-mono tabular-nums text-sm font-medium shrink-0">{{ item.metric.value }}</span>
+        <ChevronRight class="shrink-0 text-muted-foreground" :size="14" :stroke-width="1.75" aria-hidden="true" />
+      </router-link>
+
+      <div class="px-4 py-3 bg-muted/30">
+        <div class="mb-2 text-xs text-muted-foreground tracking-wide">{{ t('dashboard.phaseDistribution') }}</div>
+        <PhaseBar :slices="phaseSlices" height="12px" />
+        <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
+          <div v-for="s in nonZeroPhases" :key="s.key" class="flex items-center gap-1.5 text-xs">
+            <span class="size-2 rounded-full shrink-0" :style="{ background: s.color }" aria-hidden="true" />
+            <span class="text-muted-foreground">{{ s.label }}</span>
+            <span class="font-mono tabular-nums font-medium">{{ formatNumber(s.value) }}</span>
           </div>
-
-          <div class="lg:w-[420px] lg:shrink-0">
-            <!--
-              ponytail: 这里原来还有两个重复。
-
-              头部右边写着「282 Pod」，而副标题里已经写着「287 个 Pod」——
-              同一个总数说两遍。下面的「272 / 282 个 Pod 处于 Running」是
-              第三遍，而图例里的「运行中 Running 272」是第四遍。
-
-              规则很简单：一个数字只出现一次。总数在副标题，阶段数在图例
-              （图例是那根条的刻度），于是头部和那行说明都删掉。
-            -->
-            <div class="mb-2">
-              <span class="text-xs text-muted-foreground tracking-wide">{{ t('dashboard.phaseDistribution') }}</span>
-            </div>
-            <PhaseBar :slices="phaseSlices" height="12px" />
-            <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
-              <div v-for="s in nonZeroPhases" :key="s.key" class="flex items-center gap-1.5 text-xs">
-                <span class="size-2 rounded-full shrink-0" :style="{ background: s.color }" aria-hidden="true" />
-                <span class="text-muted-foreground">{{ s.label }}</span>
-                <span class="font-mono tabular-nums font-medium">{{ formatNumber(s.value) }}</span>
-              </div>
-            </div>
-          </div>
         </div>
-      </CardContent>
-    </Card>
-
-    <!-- Section 1: Action Required (only if there ARE actions left after the hero) -->
-    <Card v-if="restItems.length > 0" class="p-0 mb-4">
-      <CardContent class="p-4">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-sm font-semibold flex items-center gap-2">
-            <AlertCircle :size="16" class="text-warning" :stroke-width="2" />
-            {{ t('dashboard.actionRequired') }}
-          </h2>
-          <span class="text-xs text-muted-foreground">{{ t('dashboard.actionHint') }}</span>
-        </div>
-        <div class="space-y-2">
-          <router-link
-            v-for="(item, i) in restItems"
-            :key="i"
-            :to="item.link"
-            class="flex items-start gap-3 p-2.5 rounded-md border border-border transition-colors ease-app dur-fast hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            :class="item.severity === 'critical' ? 'bg-error/5' : 'bg-warning/5'"
-          >
-            <!--
-              ponytail: 原来这里是一根 6px 的琥珀色竖条（w-1.5 self-stretch），
-              贴着一张 12px 圆角的卡片 —— DESIGN.md 管这叫「胶条」：它撞圆角，
-              而且把一行里最重的东西放在了最不起眼的位置。改成一颗小圆点，
-              颜色不变（告警身份交给图标 + 背景色），重量掉下来了。
-            -->
-            <span
-              :class="cn(
-                'shrink-0 mt-1.5 size-1.5 rounded-full',
-                item.severity === 'critical' ? 'bg-error' : 'bg-warning'
-              )"
-              aria-hidden="true"
-            />
-            <div class="flex-1 min-w-0">
-              <div class="text-sm font-medium">{{ item.label }}</div>
-              <div class="text-xs text-muted-foreground">{{ item.detail }}</div>
-            </div>
-            <ChevronRight class="shrink-0 text-muted-foreground" :size="14" :stroke-width="1.75" aria-hidden="true" />
-          </router-link>
-        </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
 
     <!--
       ponytail: 两张 StatCard 整行删掉。
