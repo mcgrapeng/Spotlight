@@ -1982,7 +1982,15 @@ const helpRows = computed(() => [
         <span>{{ t('log.severityUnknown') }}</span>
         <span class="tabular-nums">{{ counts.unknown.toLocaleString() }}</span>
       </button>      </div>
-      <div class="relative flex-1 min-w-0">
+      <!--
+        ponytail: 窄屏上搜索框自己占一行。
+
+        390 宽时这一行放不下：搜索框被压到 21px（只剩一个放大镜图标），
+        帮助按钮被挤到第三行孤零零地挂着。手机上搜日志是主路径，搜索框
+        不能是 21px。order-last + w-full：窄屏它排到最后独占一行，sm 以上
+        回到原来的位置和宽度。
+      -->
+      <div class="relative min-w-0 w-full sm:w-auto sm:flex-1 order-last sm:order-none">
         <Search :size="14" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" :stroke-width="1.75" />
         <Input
           ref="searchInput"
@@ -2121,9 +2129,18 @@ const helpRows = computed(() => [
       </Popover>
       <Popover v-model:open="helpOpen">
         <PopoverTrigger as-child>
+          <!--
+            ponytail: 触屏上没有快捷键，这枚按钮在窄屏不出现。
+
+            390 宽时它把工具栏顶成三行（芯片 / 开关+菜单+帮助 / 搜索）。
+            用 max-sm:hidden 而不是 hidden sm:inline-flex —— Button 内部用
+            cn() 合并变体类，`hidden` 和变体里的 `inline-flex` 同属 display
+            组，会被 twMerge 静默删掉（这个坑在下面级别徽章那处踩过）。
+          -->
           <Button
             variant="ghost"
             size="xs"
+            class="max-sm:hidden"
             :aria-label="t('log.shortcutsHelpLabel')"
             :title="t('log.shortcutsTitle')"
           >

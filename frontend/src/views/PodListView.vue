@@ -465,7 +465,12 @@ const emptyDescription = computed(() => {
           class="w-full"
           :class="cn(densityClass.text, loading && data.items.length > 0 && 'opacity-60 transition-opacity ease-app dur-base')"
         >
-          <thead class="sticky top-0 z-10 bg-muted/60 border-b border-border text-xs tracking-wide text-muted-foreground backdrop-blur-sm">
+          <!--
+            ponytail: 表头不许把词劈开。1024 宽时列被挤到 min-content 以下，
+            「状态」就断成「状」/「态」两行。列窄了就让表格横向滚（外层已经
+            有 scroll-x-hint 提示），不靠把表头折行来省那 20px。
+          -->
+          <thead class="sticky top-0 z-10 bg-muted/60 border-b border-border text-xs tracking-wide text-muted-foreground backdrop-blur-sm whitespace-nowrap">
             <tr>
               <th scope="col" class="text-left font-medium min-w-[240px]" :class="densityClass.head" :aria-sort="ariaSortFor('name')">
                 <SortableHeader :label="t('pods.colName')" :active="sortKey === 'name'" :dir="sortDir" @toggle="toggle('name')" />
