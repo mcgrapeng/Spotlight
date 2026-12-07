@@ -569,8 +569,9 @@ const recentActivity = computed(() => {
                 class="shrink-0 w-5 flex justify-center pt-1.5"
                 aria-hidden="true"
               >
+                <!-- 事件类型用格子，和事件页、Pod 详情的事件页签是同一个东西。 -->
                 <span
-                  class="block size-1.5 rounded-full"
+                  class="acuity-cell"
                   :class="item.icon === 'warn' ? 'bg-warning' : 'bg-muted-foreground/40'"
                 />
               </span>
