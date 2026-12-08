@@ -786,6 +786,10 @@ export default {
   },
   palette: {
     placeholder: '输入命令、页面或操作…',
+    // 屏读器的名字和说明。视觉上不给它们位置：面板的标题就是搜索框的
+    // placeholder，说明是底下那排页脚提示。
+    dialogTitle: '命令面板',
+    dialogDescription: '输入以搜索页面、操作和 Pod；方向键选择，回车打开。',
     noResults: '未找到结果。',
     navGroup: '导航',
     resourcesGroup: '资源',

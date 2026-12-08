@@ -13,7 +13,7 @@ import {
   LayoutDashboard, Box, Server, Activity, Star, Sparkles, Settings,
   RefreshCw, Bot, Keyboard,
 } from '@lucide/vue'
-import { isTypingTarget, keyboardRegionClaimed } from '@/composables/useKeyboardShortcuts'
+import { isComposingEvent, isTypingTarget, keyboardRegionClaimed } from '@/composables/useKeyboardShortcuts'
 import { podsApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useAiStore } from '@/stores/ai'
@@ -42,6 +42,8 @@ whenever(cmdK, () => { open.value = true })
 // `e.key === '?'`，所以日志面板自己的帮助是能用的 —— 两个面板，一个通
 // 一个不通。
 onKeyStroke('?', (e) => {
+  // 输入法组合中的 `?` 是一个字符（在打「？」），不是快捷键。
+  if (isComposingEvent(e)) return
   // "?" typed inside a text field is a character, not a shortcut — except in
   // the palette's own search box, where the footer advertises this key. Focus
   // lands there when the palette opens, so isTypingTarget used to swallow the
@@ -257,7 +259,11 @@ defineExpose({
 </script>
 
 <template>
-  <CommandDialog v-model:open="open">
+  <CommandDialog
+    v-model:open="open"
+    :title="t('palette.dialogTitle')"
+    :description="t('palette.dialogDescription')"
+  >
     <CommandInput :placeholder="t('palette.placeholder')" />
     <!--
       ponytail: 列表默认封顶 300px，而这一屏的内容是 408px ——「操作」那三行

@@ -771,6 +771,10 @@ export default {
   },
   palette: {
     placeholder: 'Type a command, page, or action…',
+    // The screen-reader name and description. Neither is drawn: the panel's
+    // title is the search box placeholder, its description the footer hints.
+    dialogTitle: 'Command palette',
+    dialogDescription: 'Type to search pages, actions and pods; arrow keys to choose, Enter to open.',
     noResults: 'No results found.',
     navGroup: 'Navigation',
     resourcesGroup: 'Resources',
