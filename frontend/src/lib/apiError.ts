@@ -22,6 +22,14 @@ export interface ApiError {
   message: string | null
   /** 缺哪个权限（403 时） */
   permission: string | null
+  /**
+   * 请求根本没到后端：网断了，或者超时。
+   *
+   * 这跟「后端答了个 500」是两件事，对值班的人意味着两个不同的动作：
+   * 前者去查网络/后端进程，后者看后端日志。只说「加载失败」会让人去查错
+   * 的那一层。
+   */
+  network: boolean
 }
 
 function detailOf(data: unknown): { message: string | null; permission: string | null } {
@@ -49,7 +57,10 @@ export function readApiError(e: unknown): ApiError {
   } | null
   const status = typeof err?.response?.status === 'number' ? err.response.status : null
   const { message, permission } = detailOf(err?.response?.data)
-  return { status, message, permission }
+  // 只有 axios 的错误才可能是网络层失败；组件里自己 throw 的 Error 没有
+  // response，但它们不是「连不上后端」。
+  const isAxios = !!(err as { isAxiosError?: boolean } | null)?.isAxiosError
+  return { status, message, permission, network: isAxios && status === null }
 }
 
 /**

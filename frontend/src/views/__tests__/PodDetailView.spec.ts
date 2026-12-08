@@ -39,16 +39,20 @@ vi.mock('@/api/endpoints', () => ({
 
 vi.mock('@/composables/usePodLogs', async () => {
   const { ref } = await import('vue')
+  // One shared ref, so a test can put real lines on the panel before mounting.
+  const lines = ref<any[]>([])
   return {
     usePodLogs: () => ({
-      lines: ref([]), streaming: ref(false), error: ref(null), unreadCount: ref(0),
-      start: vi.fn(), close: vi.fn(), clear: vi.fn(),
+      lines, streaming: ref(false), error: ref(null), errorPermission: ref(null),
+      unreadCount: ref(0), start: vi.fn(), close: vi.fn(), clear: vi.fn(),
     }),
+    __lines: lines,
   }
 })
 
 import PodDetailView from '../PodDetailView.vue'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAiStore } from '@/stores/ai'
 import { getI18n } from '@/i18n'
 
 const i18n = getI18n()
@@ -233,5 +237,39 @@ describe('PodDetailView — 已删掉的 Pod', () => {
     expect(routerMock.push).toHaveBeenCalledWith(
       expect.objectContaining({ query: expect.objectContaining({ search: 'cache-001' }) }),
     )
+  })
+})
+
+describe('PodDetailView 交给 AI 面板的日志', () => {
+  it('按时间正序（最早在前），不是面板渲染用的最新在前', async () => {
+    // usePodLogs 的约定：数组最新在前。AI 面板按「最后 200 行」取片段，
+    // prompt 也告诉模型 most recent last —— 所以这里必须反转一次。
+    // 少了这一步，发出去的是缓冲里最旧的 200 行，而界面写着「最近 200 行」。
+    const { __lines } = await import('@/composables/usePodLogs') as unknown as {
+      __lines: { value: unknown[] }
+    }
+    __lines.value = [
+      { timestamp: '2026-01-01T00:00:03Z', content: 'newest', container: 'app', severity: 'info' },
+      { timestamp: '2026-01-01T00:00:02Z', content: 'middle', container: 'app', severity: 'info' },
+      { timestamp: '2026-01-01T00:00:01Z', content: 'oldest', container: 'app', severity: 'info' },
+    ]
+    // 上面那个 describe 把 podsApi.get 改成了 404；mockReset 回到工厂里给的实现。
+    const { podsApi } = await import('@/api/endpoints')
+    ;(podsApi.get as any).mockReset()
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = mount(PodDetailView, {
+      global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n, pinia] },
+    })
+    await flushPromises()
+
+    const ai = wrapper.findAll('button')
+      .find((b) => b.attributes('aria-label')?.includes('AI 分析'))
+    expect(ai, '没有 AI 分析入口').toBeTruthy()
+    await ai!.trigger('click')
+
+    expect(useAiStore().pod?.logContent).toBe('oldest\nmiddle\nnewest')
+    __lines.value = []
   })
 })

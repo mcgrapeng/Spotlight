@@ -103,7 +103,9 @@ export function usePodLogs(opts: UsePodLogsOptions) {
   const deferred: LogLineOut[][] = []
 
   const max = opts.maxBuffered ?? MAX_BUFFERED_DEFAULT
-  const tail = opts.tailLines ?? TAIL_LINES_DEFAULT
+  let tail = opts.tailLines ?? TAIL_LINES_DEFAULT
+  /** 后端 tail_lines 的上限（logs.py: ge=10, le=5000）。 */
+  const WIDE_TAIL = 5000
 
   let es: EventSource | null = null
   let alive = true
@@ -295,10 +297,10 @@ export function usePodLogs(opts: UsePodLogsOptions) {
         // 没有 detail 的（网络断了之类）用本地文案。
         // detail 在权限拒绝时是一个对象
       // （{code, permission, message}）——直接塞进界面会渲染出 JSON。
-      const { status, message, permission } = readApiError(e)
+      const { status, message, permission, network } = readApiError(e)
       errorStatus.value = status
       errorPermission.value = permission
-      error.value = message ?? (status ? `HTTP ${status}` : t('pod.logsLoadFailed'))
+      error.value = message ?? (status ? `HTTP ${status}` : network ? t('state.networkError') : t('pod.logsLoadFailed'))
       }
     }
 
@@ -440,7 +442,26 @@ export function usePodLogs(opts: UsePodLogsOptions) {
     closeStream()
   })
 
+  /**
+   * 把回填窗口放大到后端上限，再拉一次历史。
+   *
+   * 默认只给最近 500 行 —— 三小时前那次 OOMKilled 常常就在窗口外，而以前
+   * 没有任何动作能得到它（这正是产品起源故事里那个失败模式）。后端支持到
+   * 5000 行、缓冲上限是 10000，所以一次回填就够，不必做增量分页。
+   *
+   * 走 start() 而不是自己再发一次请求：去重集合 `seen` 是 start() 的局部
+   * 变量，换一份 lines 却不重新 seed 的话，SSE 的重放窗口会被当成新行再插
+   * 一遍。
+   */
+  async function loadEarlier(): Promise<void> {
+    if (tail >= WIDE_TAIL) return
+    tail = WIDE_TAIL
+    // 让 start() 认为这个目标的历史还没到 —— 它对同一目标默认跳过回填。
+    historyLoaded = false
+    await start()
+  }
+
   function clear() { lines.value = []; unreadCount.value = 0; deferred.length = 0 }
 
-  return { lines, streaming, error, errorStatus, errorPermission, unreadCount, start, close: closeStream, clear }
+  return { lines, streaming, error, errorStatus, errorPermission, unreadCount, start, loadEarlier, close: closeStream, clear }
 }

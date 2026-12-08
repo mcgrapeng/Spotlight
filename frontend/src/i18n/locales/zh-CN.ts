@@ -125,6 +125,8 @@ export default {
     subtitleDenied: 'Pod 列表不可读',
     subject: 'Pod 列表',
     subtitle: '{count} 个 · {namespace}',
+    // 筛过之后两个数并排：表里是筛后的 N，集群里一共 M。
+    subtitleFiltered: '筛后 {shown} / 共 {total} 个 · {namespace}',
     filterAll: '全部',
     filterBroken: '坏了',
     filterWatch: '需要人看一眼',
@@ -273,6 +275,7 @@ export default {
     emptyDescription: '在 Pod 详情页点击星标即可添加收藏',
     open: '打开 {name}',
     delete: '删除',
+    deleteFailed: '删除失败，收藏还在',
   },
   // 「没权限读」是它自己的一种状态，不是「加载失败」，也不是「这里是空的」。
   // 三个界面共用这一套说法（Pod 列表 / 事件 / 节点）。
@@ -544,6 +547,12 @@ export default {
     answerMeta: '{model} · {seconds} 秒',
     answerCopy: '复制',
     answerCopied: '已复制',
+    // 还回来的上一条答案旁边那个出口。误触 Esc 之后答案还在，但读者需要
+    // 一个能主动丢掉它的动作 —— 否则他就被锁在上一条里了。
+    newQuestion: '新问题',
+    // 还回来的上一条答案上面那行。上一条的依据可能已经过时（重开时上下文
+    // 会重新抓），不说清的话读者会把它当成对当前问题的回答。
+    restoredAnswer: '这是上一次提问的答案，重开面板时保留下来的。上下文可能已经变了。',
     analyzePrompt: '请分析这些日志的根因、异常点和建议',
     analyzeFailed: '分析失败',
     noProvider: '请先在「AI 设置」中配置并启用一个模型',
@@ -555,6 +564,10 @@ export default {
     aiAnalyze: 'AI 分析',
     analyzing: 'AI 正在分析…',
     analyze: '分析',
+    stop: '停止',
+    // 面板开着时换了集群/命名空间：快照是按旧范围取的，还照着它提问就是
+    // 拿旧证据回答新范围。所以停掉提交，并说清为什么停。
+    scopeStale: '集群或命名空间已切换，这份上下文已经失效。重新打开面板再问。',
     close: '关闭',
   },
   settings: {
@@ -602,6 +615,10 @@ export default {
     // 按钮用动作名，面板标题用产品名 —— 同名的话读屏用户会听到两个
     // 「问 Spotlight」，分不清是按钮还是刚打开的面板。
     askAi: '问 AI',
+    // 抽屉里的命令面板入口。⌘K 是键盘和弦，触屏上没有它 —— 而资源搜索
+    // （搜 Pod 名直接跳详情）是这个产品最快的导航路径，不能在手机上结构性
+    // 不可达。叫「搜索」而不叫「命令面板」：读者要的是那个能力，不是那个名字。
+    search: '搜索 / 跳转',
   },
   route: {
     login: '登录',
@@ -622,6 +639,9 @@ export default {
   state: {
     empty: '暂无数据',
     error: '加载失败',
+    // 跟「加载失败」分开：请求没到后端，读者该去查网络或后端进程，
+    // 而不是去猜后端返回了什么。
+    networkError: '连不上后端（网络中断或超时）',
     loading: '加载中…',
     retry: '重试',
   },
@@ -636,6 +656,7 @@ export default {
     search: '搜索命名空间…',
     empty: '没有匹配的命名空间',
     all: '所有命名空间',
+    lockedOnDetail: 'Pod 详情页的命名空间由地址决定，这里改不了这一页',
   },
   // ponytail: vue-sonner 早就装好并挂载了 Toaster，但全项目 0 次调用 toast() ——
   // 删除 Provider、删除收藏、复制日志、清空日志全靠页面重渲染表达结果，
@@ -737,6 +758,8 @@ export default {
     linesUnit: '行',
     localTime: '本地时间 {tz}',
     localTimeHint: '时间列显示的是本机时区的时间',
+    windowFull: '窗口只装最近 {lines} 行',
+    loadEarlier: '加载更早',
     live: '实时',
     paused: '已暂停',
     disconnected: '连接已断开',
@@ -757,7 +780,7 @@ export default {
     noResults: '未找到结果。',
     navGroup: '导航',
     resourcesGroup: '资源',
-    resourcesEmpty: '没有匹配的 Pod 或节点',
+    resourcesEmpty: '没有匹配的 Pod',
     resourcesTypeToSearch: '输入至少 2 个字符以搜索 Pod',
     actionsGroup: '操作',
     shortcutsTitle: '快捷键',

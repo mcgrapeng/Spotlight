@@ -113,10 +113,10 @@ export function usePodList(opts: {
       //
       // detail 有三种形状：一句话、权限拒绝的对象、FastAPI 的校验错误数组。
       // 直接把对象塞进 error ref，界面上会渲染出原始 JSON。
-      const { status, message, permission } = readApiError(e)
+      const { status, message, permission, network } = readApiError(e)
       errorStatus.value = status
       errorPermission.value = permission
-      error.value = message ?? (status ? `HTTP ${status}` : t('state.error'))
+      error.value = message ?? (status ? `HTTP ${status}` : network ? t('state.networkError') : t('state.error'))
     } finally {
       if (mySeq === seq) loading.value = false
     }

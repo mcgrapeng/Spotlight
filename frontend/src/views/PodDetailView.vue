@@ -36,6 +36,10 @@ const { t } = useI18n()
 const tab = ref('logs')
 const logsTabActive = ref(tab.value === 'logs')
 
+/** 日志回填窗口：默认 500 行，「加载更早」放大到后端上限 5000。 */
+const LOG_TAIL = 500
+const LOG_TAIL_WIDE = 5000
+
 /**
  * 事实条上那个 n/n —— 数的是「没坏的容器」，不是 `c.ready`。
  *
@@ -149,7 +153,10 @@ function openAIAnalyzer() {
   ai.openAnalyze({
     namespace: namespace.value,
     name: name.value,
-    logContent: filteredLogsForAI.value.map((l) => l.content).join('\n'),
+    // 日志数组是最新在前；AI 面板按「最后 200 行」取片段，prompt 也告诉模型
+    // most recent last —— 所以这里反转成时间正序。
+    logContent: [...filteredLogsForAI.value].reverse().map((l) => l.content).join('\n'),
+    logPermission: logErrorPermission.value,
   })
 }
 
@@ -158,11 +165,23 @@ function openAIAnalyzer() {
 // toggle and scroll-to-top detection. A single ref is the source of truth.
 const logAutoFollow = ref(true)
 
-const { lines: logLines, unreadCount, error: logError, errorPermission: logErrorPermission, start: logStart } = usePodLogs({
+const { lines: logLines, unreadCount, error: logError, errorPermission: logErrorPermission, start: logStart, loadEarlier: logLoadEarlier } = usePodLogs({
   cluster, namespace, name, enabled: logsTabActive,
   streaming: logStreaming,
   autoFollow: logAutoFollow,
+  tailLines: LOG_TAIL,
 })
+
+/**
+ * 「加载更早」：把回填窗口放大到后端上限。
+ *
+ * 只给一次 —— 再点没有更多可拿，把按钮藏掉比留一个没用的按钮诚实。
+ */
+const logWidened = ref(false)
+function loadEarlierLogs() {
+  logWidened.value = true
+  void logLoadEarlier()
+}
 
 const filteredLogsForAI = ref<readonly LogLineOut[]>([])
 // Keep logUnread in sync with composable (it owns the count via SSR appends).
@@ -270,7 +289,18 @@ watch(tab, (v) => {
   // Coming back to the Logs tab means the user is looking — reset unread pill.
   if (v === 'logs') logUnread.value = 0
 })
-function back() { router.push({ name: 'pods' }) }
+/**
+ * 上一条记录就是 Pod 列表时退回去，而不是重新 push 一个干净的 /pods。
+ *
+ * 读者刚按重启倒序筛出罪魁，点进来看完再返回 —— 排序、筛选、页码必须还在，
+ * 否则每次返回都要重做一遍筛选。上一条不是列表（仪表盘、事件、书签直开）
+ * 时才 push：按钮的名字是「返回 Pod 列表」，不能把人送回仪表盘。
+ */
+function back() {
+  const prev = window.history.state?.back as string | null | undefined
+  if (prev && prev.startsWith('/pods')) router.back()
+  else router.push({ name: 'pods' })
+}
 
 /**
  * 已删掉的 Pod：按「工作负载名」回列表搜。
@@ -454,8 +484,17 @@ function searchByName() {
       <!--
         工作区：日志舞台占满剩余高度。AI 面板停靠在视口右侧（无遮罩、非模态），
         它打开时这里让出 360px —— 「看着日志问问题」不该是弹层。
+
+        让出宽度要有过渡。实测：开合时日志舞台 968px ↔ 608px 硬切，而祖先链上
+        零 transition；同一个 Sheet 在别的页面是 animate-in 滑进来的。同一块
+        面板两种出场方式，而硬切的这一页恰恰是它最常用的地方。
+
+        过渡只给 padding —— 不要 transition-all（会连 flex 的布局抖动一起过渡）。
       -->
-      <div class="flex-1 min-h-0 flex" :class="ai.open ? 'pr-[360px]' : ''">
+      <div
+        class="flex-1 min-h-0 flex transition-[padding] ease-app dur-base"
+        :class="ai.open ? 'pr-[360px]' : ''"
+      >
         <div class="flex-1 min-w-0 min-h-0 flex flex-col">
           <TabsContent value="logs" class="flex-1 min-h-0 flex flex-col">
             <!-- 视觉上不给它位置（那一行原来吃掉 40px），读屏的大纲仍然要有。 -->
@@ -468,9 +507,13 @@ function searchByName() {
                 :containers="pod.containers.map(c => c.name)"
                 :pod-name="name"
                 :namespace="namespace"
+                :cluster="cluster.activeCluster ?? ''"
                 :error="logError"
                 :error-permission="logErrorPermission"
+                :window-lines="logWidened ? LOG_TAIL_WIDE : LOG_TAIL"
+                :can-load-earlier="!logWidened && logLines.length >= LOG_TAIL"
                 @update:filtered="filteredLogsForAI = $event"
+                @load-earlier="loadEarlierLogs"
                 @clear="logLines = []"
                 @consume-unread="logUnread = 0"
                 @retry="logStart"

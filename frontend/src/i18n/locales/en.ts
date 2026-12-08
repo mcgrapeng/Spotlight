@@ -107,6 +107,8 @@ export default {
     subtitleDenied: 'Pod list not readable',
     subject: 'the pod list',
     subtitle: '{count} · {namespace}',
+    // Filtered: the table shows {shown}, the cluster holds {total}.
+    subtitleFiltered: '{shown} of {total} after filtering · {namespace}',
     filterAll: 'All',
     filterBroken: 'Broken',
     filterWatch: 'Needs a look',
@@ -258,6 +260,7 @@ export default {
     emptyDescription: "Click the star on a Pod's detail page to add a favorite",
     open: 'Open {name}',
     delete: 'Delete',
+    deleteFailed: 'Could not delete it — the favorite is still there',
   },
   // "Not allowed to read" is its own state, not "failed to load" and not
   // "this is empty". Three surfaces share this wording (pods / events / nodes).
@@ -530,6 +533,14 @@ export default {
     answerMeta: '{model} · {seconds}s',
     answerCopy: 'Copy',
     answerCopied: 'Copied',
+    // The exit next to a restored answer. After a stray Esc the answer is
+    // still there, but the reader needs a way to drop it deliberately —
+    // otherwise they are locked into the previous question.
+    newQuestion: 'New question',
+    // The line above a restored answer. Its evidence may be stale (the
+    // context is re-fetched on reopen), and without saying so the reader
+    // takes it as the answer to the question they are asking now.
+    restoredAnswer: 'This is the answer to your previous question, kept when the panel reopened. The context may have changed.',
     analyzePrompt: 'Find the root cause, the anomalies and what to do about them',
     analyzeFailed: 'The analysis failed',
     noProvider: 'Configure and enable a model in AI settings first',
@@ -541,6 +552,10 @@ export default {
     aiAnalyze: 'AI analysis',
     analyzing: 'AI is analyzing…',
     analyze: 'Analyze',
+    stop: 'Stop',
+    // The scope changed while the panel was open: the snapshot was taken for
+    // the old one, so asking with it answers about the wrong scope.
+    scopeStale: 'The cluster or namespace changed, so this context is stale. Reopen the panel to ask again.',
     close: 'Close',
   },
   settings: {
@@ -585,6 +600,12 @@ export default {
     // Same string for both → a screen reader hears "Ask Spotlight" twice
     // and cannot tell the button from the panel it just opened.
     askAi: 'Ask AI',
+    // The drawer's command-palette entry. ⌘K is a keyboard chord and does
+    // not exist on a touchscreen — yet resource search (type a pod name,
+    // jump straight to it) is this product's fastest navigation path and
+    // must not be structurally unreachable on a phone. "Search", not
+    // "command palette": readers want the capability, not its name.
+    search: 'Search / jump to',
   },
   route: {
     login: 'Sign in',
@@ -605,6 +626,9 @@ export default {
   state: {
     empty: 'No data',
     error: 'Failed to load',
+    // Distinct from "Failed to load": the request never reached the backend,
+    // so the reader should check the network or the backend process.
+    networkError: 'Cannot reach the backend (network down or timed out)',
     loading: 'Loading…',
     retry: 'Retry',
   },
@@ -619,6 +643,7 @@ export default {
     search: 'Search namespaces…',
     empty: 'No matching namespaces',
     all: 'All namespaces',
+    lockedOnDetail: 'A pod detail page takes its namespace from the URL, so this cannot change it',
   },
   toast: {
     providerDeleted: 'Deleted provider “{name}”',
@@ -716,6 +741,8 @@ export default {
     linesUnit: 'lines',
     localTime: 'Local time {tz}',
     localTimeHint: 'The time column shows this machine\u2019s time zone',
+    windowFull: 'window holds the last {lines} lines',
+    loadEarlier: 'Load earlier',
     live: 'Live',
     paused: 'Paused',
     disconnected: 'Disconnected',
@@ -736,7 +763,7 @@ export default {
     noResults: 'No results found.',
     navGroup: 'Navigation',
     resourcesGroup: 'Resources',
-    resourcesEmpty: 'No matching pod or node',
+    resourcesEmpty: 'No matching pod',
     resourcesTypeToSearch: 'Type at least 2 characters to search pods',
     actionsGroup: 'Actions',
     shortcutsTitle: 'Shortcuts',

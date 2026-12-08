@@ -30,10 +30,22 @@ const props = withDefaults(defineProps<{
   containers?: readonly string[]
   podName?: string
   namespace?: string
+  /**
+   * 阅读位置记忆的第三个维度。
+   *
+   * `default/nginx` 在几乎每个集群里都存在，而 cluster 不进键的话，两个集群
+   * 的同一个 namespace/pod 会互相覆盖阅读位置。缺省为空串（单测、别的调用
+   * 方），键仍然唯一。
+   */
+  cluster?: string
   error?: string | null
   /** 403 时缺哪个权限——有它就没有「重试」按钮：重试不会授予权限。 */
   errorPermission?: string | null
   downloadScope?: 'all' | 'visible'
+  /** 当前回填窗口（tail）有多大——状态栏要如实说「只有最近 N 行」。 */
+  windowLines?: number
+  /** 窗口满了且还没放大过：给一个「加载更早」的出口。 */
+  canLoadEarlier?: boolean
   /** Shared with usePodLogs: true = new lines are prepended immediately
    *  (auto-follow the tail); false = buffered as deferred backlog. The
    *  parent owns this ref so SSE flush and the UI pill stay in sync. */
@@ -41,6 +53,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   podName: '',
   namespace: '',
+  cluster: '',
   error: null,
   errorPermission: null,
   downloadScope: 'visible',
@@ -54,6 +67,7 @@ const emit = defineEmits<{
   'consume-unread': []
   'update:filtered': [value: readonly LogLineOut[]]
   retry: []
+  'load-earlier': []
 }>()
 
 // `locale` is destructured so it can be listed in the row v-memo arrays below:
@@ -67,6 +81,37 @@ const { t, locale } = useI18n()
 
 // === State ===
 const search = ref('')
+/**
+ * 过滤和高亮共用的那个词。
+ *
+ * 10k 行缓冲下每敲一个字符要跑一次全量 `toLowerCase().includes()` + 重建折叠
+ * 组 + 重建 offsets + 重新量 DOM。实测首轮冷启动单个按键 91–153ms（热身后
+ * 6–28ms），也就是第一次打字有能感觉到的滞后。
+ *
+ * 为什么是**一个** ref 而不是「输入框一个、过滤一个」：高亮
+ * （applySearchHighlight）在渲染路径里逐行读这个词，而过滤决定哪些行存在。
+ * 两个 ref 会让「按新词高亮 + 按旧词筛选」同时出现 120ms —— 屏幕上是一组
+ * 自相矛盾的行。合成一个，两者永远一致。
+ *
+ * 输入框仍然绑 `search`（逐字符立即回显，没有输入延迟），只是重活跟
+ * 120ms 后的这个词走。120ms 是 SSE flush 的合批周期（usePodLogs），两个
+ * 合批周期对齐。
+ */
+const appliedSearch = ref('')
+let searchApplyTimer: ReturnType<typeof setTimeout> | null = null
+watch(search, (v) => {
+  if (searchApplyTimer) clearTimeout(searchApplyTimer)
+  // 清空立即生效：读者按 X 是「现在就要全量」，等 120ms 只会像卡住了。
+  if (v === '') {
+    appliedSearch.value = ''
+    searchApplyTimer = null
+    return
+  }
+  searchApplyTimer = setTimeout(() => {
+    searchApplyTimer = null
+    appliedSearch.value = v
+  }, 120)
+})
 // `autoFollow` is owned by the parent (PodDetailView shares the same ref
 // with usePodLogs). We mirror it into a local ref so v-if / watchers can
 // react synchronously; mutations are pushed back via 'update:autoFollow'.
@@ -74,9 +119,25 @@ const autoFollow = ref(props.autoFollow ?? true)
 watch(() => props.autoFollow, (v) => {
   if (typeof v === 'boolean') autoFollow.value = v
 })
-const wrapMode = ref<'wrap' | 'nowrap'>(
-  (localStorage.getItem(STORAGE_KEYS.appLogWrap) as 'wrap' | 'nowrap') ?? 'nowrap',
-)
+/**
+ * 窄屏默认折行。
+ *
+ * 实测 390px 上默认 nowrap 时日志区 `scrollWidth 2715 / clientWidth 374` ——
+ * 横向溢出 2341px，而且没有任何提示（上一轮 critique 记过「移动端日志正文
+ * 硬切无提示」，一直没修）。读者不知道右边还有内容，而被切掉的往往就是
+ * 错误信息的后半句。
+ *
+ * 只改**默认值**：用户显式选过（localStorage 里有值）就听用户的。桌面上的
+ * nowrap 是对的 —— 长行不折才能追 stack trace 的对齐。
+ */
+function initialWrapMode(): 'wrap' | 'nowrap' {
+  const stored = localStorage.getItem(STORAGE_KEYS.appLogWrap)
+  if (stored === 'wrap' || stored === 'nowrap') return stored
+  if (typeof window === 'undefined') return 'nowrap'
+  return window.matchMedia('(max-width: 767px)').matches ? 'wrap' : 'nowrap'
+}
+
+const wrapMode = ref<'wrap' | 'nowrap'>(initialWrapMode())
 watch(wrapMode, (m) => {
   try { localStorage.setItem(STORAGE_KEYS.appLogWrap, m) } catch { /* quota / disabled */ }
   // Wrapped rows are a different height than unwrapped ones; every cached
@@ -106,6 +167,8 @@ const wrapClass = computed(() =>
     : 'whitespace-nowrap',
 )
 const scrollEl = ref<HTMLElement | null>(null)
+/** 面板根元素：键盘 claim 按焦点是否在它里面判定（见 useLogKeyboardShortcuts）。 */
+const panelEl = ref<HTMLElement | null>(null)
 const searchInput = ref<InstanceType<typeof HTMLInputElement> | null>(null)
 // === Reading position memory ===
 //
@@ -114,7 +177,9 @@ const searchInput = ref<InstanceType<typeof HTMLInputElement> | null>(null)
 // relative to the model that produced it, and the model moves every time
 // lines are prepended or trimmed, so a stored pixel drifts onto a different
 // line every time the tab is switched back.
-const scrollMemoryKey = computed(() => `k8s-log-scroll:${props.namespace}:${props.podName}`)
+const scrollMemoryKey = computed(() =>
+  STORAGE_KEYS.sessionLogScroll(props.cluster ?? '', props.namespace, props.podName),
+)
 
 interface ScrollMemory {
   key: string
@@ -174,7 +239,7 @@ const unknownOnly = ref(false)
 
 const { filtered, searchMatched } = useLogFilters({
   lines: toRef(props, 'lines'),
-  search,
+  search: appliedSearch,
   minSeverity,
   unknownOnly,
 })
@@ -1094,6 +1159,19 @@ function jumpToError(dir: 1 | -1) {
   if (!el) return
   const gs = groups.value
   if (gs.length === 0) return
+  // 光标是「下一个错误」的唯一定义：它常驻在最早的那个 ERROR 上（最先出事
+  // 的那行），而 g 是从视口往后找 —— 同一屏上两个答案。第一次按 g 先落到
+  // 光标上，之后才往前走。
+  const focusIdx = focusKey.value ? gs.findIndex((g) => g.key === focusKey.value) : -1
+  if (focusIdx >= 0) {
+    const top = offsetsBuf[focusIdx] ?? 0
+    const bottom = offsetsBuf[focusIdx + 1] ?? top
+    const inView = bottom > el.scrollTop && top < el.scrollTop + el.clientHeight
+    if (!inView) {
+      revealGroup(gs[focusIdx]!, focusIdx)
+      return
+    }
+  }
   const cur = indexAt(el.scrollTop)
   let target = -1
   // The groups are oldest-first, so "newer" is a LARGER group index.
@@ -1176,6 +1254,7 @@ useLogKeyboardShortcuts(
     jumpLine,
     toggleHelp: () => { helpOpen.value = !helpOpen.value },
   },
+  () => panelEl.value,
 )
 
 async function copyAll() {
@@ -1242,6 +1321,12 @@ onUnmounted(() => {
     clearTimeout(searchHistoryTimer)
     searchHistoryTimer = null
   }
+  // 同理：面板卸载后不应再把一个词写进 appliedSearch（没人会看到它，而
+  // 它会让下一次挂载时 filtered 算在旧词上）。
+  if (searchApplyTimer) {
+    clearTimeout(searchApplyTimer)
+    searchApplyTimer = null
+  }
 })
 
 // === Visual helpers ===
@@ -1293,7 +1378,9 @@ function severityBorderFor(s: string): string {
   if (SEV_FATAL_KEYS.has(k)) return 'border-l-error'
   if (SEV_ERROR_KEYS.has(k)) return 'border-l-error/70'
   if (k === 'warn' || k === 'warning') return 'border-l-warning/60'
-  if (k === 'info' || k === 'notice') return 'border-l-info/30'
+  // INFO 在这一列是绿（稳定），左缘的轨以前是蓝 —— 同一行两个颜色说同一件
+  // 事。绿是 DESIGN.md 那套四色系统的说法，轨跟它对齐。
+  if (k === 'info' || k === 'notice') return 'border-l-success/30'
   return 'border-l-transparent'
 }
 
@@ -1767,7 +1854,7 @@ function lineHtml(line: LogLineOut): string {
 }
 const MARK = '<mark class="bg-warning/30 text-foreground rounded-sm px-0.5">$1</mark>'
 function applySearchHighlight(html: string): string {
-  const q = search.value.trim()
+  const q = appliedSearch.value.trim()
   if (!q) return html
   // ponytail: skip highlight when filter is a `trace:` lookup — the visible
   // content never contains the bare query string, only an embedded UUID, so
@@ -1842,7 +1929,7 @@ const helpRows = computed(() => [
 </script>
 
 <template>
-  <div class="flex flex-col h-full rounded-card border border-border bg-card overflow-hidden font-mono text-xs">
+  <div ref="panelEl" class="flex flex-col h-full rounded-card border border-border bg-card overflow-hidden font-mono text-xs">
     <!-- Severity filter chips (4 aggregated buckets: ERROR / WARN / INFO / DEBUG) -->
     <!-- ponytail: 窄屏上这排芯片换行，不横向滚。
 
@@ -1880,7 +1967,7 @@ const helpRows = computed(() => [
         type="button"
         :aria-pressed="selectedContainer === null"
         :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ease-app dur-fast',
+          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast active:bg-muted/60',
           selectedContainer === null
             ? 'border-foreground bg-foreground text-background'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -1897,7 +1984,7 @@ const helpRows = computed(() => [
         :aria-pressed="selectedContainer === c"
         :title="c"
         :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs font-medium transition-colors ease-app dur-fast max-w-[180px] truncate',
+          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast active:bg-muted/60 max-w-[180px] truncate',
           selectedContainer === c
             ? 'border-foreground bg-foreground text-background'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -1923,7 +2010,7 @@ const helpRows = computed(() => [
         type="button"
         :aria-pressed="minSeverity === 0"
         :class="cn(
-          'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border transition-colors ease-app dur-fast text-xs',
+          'inline-flex items-center gap-1.5 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs',
           minSeverity === 0
             ? 'border-foreground bg-foreground text-background'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -1941,7 +2028,7 @@ const helpRows = computed(() => [
         type="button"
         :aria-pressed="minSeverity === chip.rank"
         :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors ease-app dur-fast text-xs',
+          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs',
           minSeverity === chip.rank
             ? 'border-foreground bg-foreground text-background'
             : cn(
@@ -1971,7 +2058,7 @@ const helpRows = computed(() => [
         type="button"
         :aria-pressed="unknownOnly"
         :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors ease-app dur-fast text-xs',
+          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs',
           unknownOnly
             ? 'border-foreground bg-foreground text-background'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -2238,6 +2325,13 @@ const helpRows = computed(() => [
       could not see.
     -->
     <div class="relative flex-1 min-h-0 flex">
+    <!--
+      sticky 的时间戳 / 严重度列必须跟这块滚动区同色（都是 bg-background）。
+      它们以前是 bg-card，而滚动区是 bg-background —— 亮色下 #FFFFFF vs
+      #FAFAFA 看不出来，暗色下是 rgb(21,27,35) vs rgb(11,14,19)，横向滚动时
+      文字从 sticky 列下面滑过，那两列读成一块比底更亮的方块（实测对比
+      1.116:1）。主主题是暗色，所以这个不一致只在最常用的主题下显形。
+    -->
     <div
       id="spotlight-log-scroll"
       ref="scrollEl"
@@ -2294,7 +2388,9 @@ const helpRows = computed(() => [
             {{ t('log.emptyFilteredTitle') }}
           </p>
           <p class="text-xs text-muted-foreground mb-3">
-            {{ t('log.filteredOut', { count: lines.length.toLocaleString() }) }}{{ search || minSeverity > 0 ? t('log.currentFilter') : '' }}{{ search ? t('log.filterQuery', { query: search }) : '' }}{{ search && minSeverity > 0 ? ' + ' : '' }}{{ minSeverity > 0 ? severityFilterLabel : '' }}
+            <!-- 空态描述的是**已生效**的筛选，所以读 appliedSearch：读者看到的
+                 行数是按它算的，描述若用未生效的 search 会自相矛盾。 -->
+            {{ t('log.filteredOut', { count: lines.length.toLocaleString() }) }}{{ appliedSearch || minSeverity > 0 ? t('log.currentFilter') : '' }}{{ appliedSearch ? t('log.filterQuery', { query: appliedSearch }) : '' }}{{ appliedSearch && minSeverity > 0 ? ' + ' : '' }}{{ minSeverity > 0 ? severityFilterLabel : '' }}
           </p>
           <Button variant="outline" size="xs" class="text-xs" @click="clearAllFilters">
             <X :size="12" :stroke-width="2" class="mr-1" />
@@ -2325,8 +2421,8 @@ const helpRows = computed(() => [
             -->
             <div
               :class="cn(
-                'grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline px-3 leading-[22px] min-h-[22px] border-l-[3px] relative',
-                'hover:bg-muted/40 transition-colors ease-app dur-fast',
+                'grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline px-3 leading-[22px] min-h-[22px] border-l-[3px] relative severity-row',
+                'hover:bg-muted/40 transition-[color,background-color,border-color,opacity] ease-app dur-base',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
@@ -2340,7 +2436,7 @@ const helpRows = computed(() => [
                 v-if="group.lines[0].traceId"
                 type="button"
                 @click.stop="toggleTraceFilter(group.lines[0].traceId)"
-                class="absolute left-0 top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10"
+                class="absolute left-[3px] top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10 before:absolute before:inset-y-0 before:left-0 before:-right-2 before:content-['']"
                 :style="{ background: traceIdColor(group.lines[0].traceId) }"
                 :title="t('log.filterTraceTitle', { traceId: group.lines[0].traceId })"
                 :aria-label="t('log.filterTraceLabel', { traceId: group.lines[0].traceId })"
@@ -2356,14 +2452,14 @@ const helpRows = computed(() => [
               />
               <!-- Col 1: timestamp (sticky) -->
               <span
-                class="sticky left-0 bg-card text-xs text-muted-foreground font-mono tabular-nums select-none whitespace-nowrap px-2 py-0.5 z-10"
+                class="sticky left-0 bg-background text-xs text-muted-foreground font-mono tabular-nums select-none whitespace-nowrap px-2 py-0.5 z-10"
                 :title="`${fmtUtcDateTime(group.lines[0].raw.timestamp)} · ${tzOffset()}`"
               >
                 {{ fmtLocalTime(group.lines[0].raw.timestamp) }}
               </span>
               <!-- Col 2: severity badge (sticky) -->
               <span
-                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
+                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-background z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
                 :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
               >
                 <!--
@@ -2385,6 +2481,17 @@ const helpRows = computed(() => [
               </span>
               <!-- Col 3: content (inline-prefix chips + ANSI-colored text + truncate toggle) -->
               <div class="flex items-baseline gap-2 min-w-0">
+                <!--
+                  窄屏没有严重度那一列（grid 只有两列），那一列的格子和词被
+                  max-sm:hidden 一起收掉 —— 于是窄屏上严重度只剩左缘 3px 的
+                  颜色轨，纯靠颜色。词搬到这里，窄屏也读得到级别。
+                -->
+                <span
+                  v-if="!isUnknownSeverity(group.lines[0].raw.severity)"
+                  :class="cn(sevBadgeClass(group.lines[0].raw.severity), 'sm:hidden shrink-0')"
+                >
+                  {{ sevBadgeText(group.lines[0].raw.severity) }}
+                </span>
                 <span
                   v-if="group.lines[0].raw.container && group.lines[0].raw.container !== '—'"
                   class="shrink-0 inline-flex items-center max-w-[140px] text-xs font-mono text-muted-foreground truncate"
@@ -2436,8 +2543,8 @@ const helpRows = computed(() => [
           <template v-else>
             <div
               :class="cn(
-                'grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline px-3 leading-[22px] min-h-[22px] border-l-[3px] cursor-pointer select-none relative group/fold',
-                'hover:bg-muted/40 transition-colors ease-app dur-fast',
+                'grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline px-3 leading-[22px] min-h-[22px] border-l-[3px] cursor-pointer select-none relative group/fold severity-row',
+                'hover:bg-muted/40 active:bg-muted/60 transition-[color,background-color,border-color,opacity] ease-app dur-base',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
@@ -2457,7 +2564,7 @@ const helpRows = computed(() => [
                 v-if="group.lines[0].traceId"
                 type="button"
                 @click.stop="toggleTraceFilter(group.lines[0].traceId)"
-                class="absolute left-0 top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10"
+                class="absolute left-[3px] top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10 before:absolute before:inset-y-0 before:left-0 before:-right-2 before:content-['']"
                 :style="{ background: traceIdColor(group.lines[0].traceId) }"
                 :title="t('log.filterTraceTitle', { traceId: group.lines[0].traceId })"
                 :aria-label="t('log.filterTraceLabel', { traceId: group.lines[0].traceId })"
@@ -2472,13 +2579,13 @@ const helpRows = computed(() => [
                 aria-hidden="true"
               />
               <span
-                class="sticky left-0 bg-card text-xs text-muted-foreground font-mono tabular-nums select-none whitespace-nowrap px-2 py-0.5 z-10"
+                class="sticky left-0 bg-background text-xs text-muted-foreground font-mono tabular-nums select-none whitespace-nowrap px-2 py-0.5 z-10"
                 :title="`${fmtUtcDateTime(group.lines[0].raw.timestamp)} · ${tzOffset()}`"
               >
                 {{ fmtLocalTime(group.lines[0].raw.timestamp) }}
               </span>
               <span
-                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-card z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
+                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-background z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
                 :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
               >
                 <!--
@@ -2556,25 +2663,25 @@ const helpRows = computed(() => [
               <div v-if="group.expanded" class="contents">
                 <template v-for="(line, li) in group.lines.slice(1)" :key="`${group.key}:${li}`">
                   <div
-                    class="grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline pl-7 pr-3 leading-[22px] min-h-[22px] border-l-[3px] border-l-foreground/20 text-foreground relative"
+                    class="grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline pl-7 pr-3 leading-[22px] min-h-[22px] border-l-[3px] border-l-foreground/20 text-foreground relative severity-row"
                     v-memo="[line.raw.content, line.raw.severity, line.traceId, truncatedExpanded.has(line.raw.content), wrapMode, locale]"
                   >
                   <button
                     v-if="line.traceId"
                     type="button"
                     @click.stop="toggleTraceFilter(line.traceId)"
-                    class="absolute left-0 top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10"
+                    class="absolute left-[3px] top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10 before:absolute before:inset-y-0 before:left-0 before:-right-2 before:content-['']"
                     :style="{ background: traceIdColor(line.traceId) }"
                     :title="t('log.filterTraceTitle', { traceId: line.traceId })"
                     :aria-label="t('log.filterTraceLabel', { traceId: line.traceId })"
                   />
                   <span
-                    class="sticky left-0 bg-card text-xs text-muted-foreground font-mono tabular-nums select-none whitespace-nowrap px-2 py-0.5 z-10"
+                    class="sticky left-0 bg-background text-xs text-muted-foreground font-mono tabular-nums select-none whitespace-nowrap px-2 py-0.5 z-10"
                     :title="`${fmtUtcDateTime(line.raw.timestamp)} · ${tzOffset()}`"
                   >
                     {{ fmtLocalTime(line.raw.timestamp) }}
                   </span>
-                  <span class="max-sm:hidden sticky left-[100px] bg-card z-10" />
+                  <span class="max-sm:hidden sticky left-[100px] bg-background z-10" />
                   <div class="flex items-baseline gap-2 min-w-0">
                     <span class="flex-1 min-w-0 font-mono text-foreground" :class="wrapClass" :title="wrapMode === 'nowrap' ? line.raw.content : undefined" v-html="lineHtml(line.raw)" />
                     <button
@@ -2604,7 +2711,7 @@ const helpRows = computed(() => [
     -->
     <div
       v-if="showStrip"
-      class="relative w-3.5 shrink-0 select-none cursor-pointer group"
+      class="relative w-3.5 shrink-0 select-none cursor-pointer group touch-none before:absolute before:inset-y-0 before:-left-2 before:right-0 before:content-['']"
       role="slider"
       aria-orientation="vertical"
       :aria-valuenow="Math.round(viewTop)"
@@ -2663,7 +2770,7 @@ const helpRows = computed(() => [
       <div class="flex items-center gap-2 min-w-0">
         <span class="tabular-nums">
           <span class="text-foreground font-medium">{{ displayedLines.length.toLocaleString() }}</span>
-          <span v-if="search || minSeverity > 0"> / {{ lines.length.toLocaleString() }}</span>
+          <span v-if="appliedSearch || minSeverity > 0"> / {{ lines.length.toLocaleString() }}</span>
           {{ t('log.linesUnit') }}
         </span>
         <!--
@@ -2680,6 +2787,23 @@ const helpRows = computed(() => [
         <span class="shrink-0" :title="t('log.localTimeHint')">
           {{ t('log.localTime', { tz: tzShort() }) }}
         </span>
+        <!--
+          窗口只装得下最近 N 行 —— 这件事以前只字未提，而「更早的日志」
+          也没有任何动作能得到。状态栏说清窗口多大，并给一个出口。
+        -->
+        <template v-if="windowLines">
+          <span aria-hidden="true">·</span>
+          <span class="shrink-0">{{ t('log.windowFull', { lines: windowLines.toLocaleString() }) }}</span>
+          <Button
+            v-if="canLoadEarlier"
+            variant="ghost"
+            size="xs"
+            class="h-5 px-1.5 text-xs"
+            @click="emit('load-earlier')"
+          >
+            {{ t('log.loadEarlier') }}
+          </Button>
+        </template>
       </div>
       <div class="flex items-center gap-3">
         <!--

@@ -14,7 +14,20 @@ export type AiMode = 'ask' | 'analyze'
 export interface AiPodRequest {
   namespace: string
   name: string
+  /**
+   * 时间正序（最早在前）的日志正文。
+   *
+   * 面板取「最后 200 行」当片段，prompt 也告诉模型 most recent last ——
+   * 两件事都建立在正序上。日志数组本身是最新在前，调用方负责反转。
+   */
   logContent: string
+  /**
+   * 读不到这个 Pod 的日志时缺的权限（`pods.logs`）。
+   *
+   * 没有它，面板会把「没权限读」显示成「最近 0 行 / 0 字符」并静默禁用
+   * 按钮 —— 那是关于这个 Pod 的一句假事实。
+   */
+  logPermission?: string | null
 }
 
 export const useAiStore = defineStore('ai', () => {

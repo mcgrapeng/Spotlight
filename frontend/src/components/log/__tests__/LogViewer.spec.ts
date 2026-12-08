@@ -23,6 +23,18 @@ function line(severity: LogLineOut['severity'], content = `msg-${severity}`, con
   }
 }
 
+/**
+ * 搜索词是防抖的（120ms，见 LogViewer 的 appliedSearch）。
+ *
+ * 这两个测试断言的是「筛完之后的画面」，而 setValue 只改了输入框 —— 过滤
+ * 还没跑。所以显式等过那个窗口，而不是把断言改松：它们要验证的行为没变，
+ * 变的只是词何时生效。
+ */
+async function flushSearch(wrapper: ReturnType<typeof mount>) {
+  await new Promise((r) => setTimeout(r, 140))
+  await wrapper.vm.$nextTick()
+}
+
 function makeLines(n: number): LogLineOut[] {
   const sevs: LogLineOut['severity'][] = ['info', 'warn', 'error', 'debug']
   return Array.from({ length: n }, (_, i) => line(sevs[i % sevs.length]!, `m-${i}`))
@@ -205,7 +217,7 @@ describe('LogViewer', () => {
     const chip = wrapper.findAll('button').find((b) => b.text() === 'level')
     expect(chip).toBeTruthy()
     await chip!.trigger('click')
-    await wrapper.vm.$nextTick()
+    await flushSearch(wrapper)
     expect((wrapper.find('input[aria-label="过滤日志"]').element as HTMLInputElement).value).toBe('"level":')
     // The JSON line stays, the plain one goes.
     expect(wrapper.text()).toContain('"id":1')
@@ -366,8 +378,9 @@ describe('LogViewer', () => {
     const classOf = (i: number) => rows[i]!.attributes('class') ?? ''
     // debug: transparent bar (badge carries the signal)
     expect(classOf(0)).toContain('border-l-transparent')
-    // info: faint blue 30% bar
-    expect(classOf(1)).toContain('border-l-info/30')
+    // info: faint green 30% bar — the same colour the severity cell uses for
+    // info, so one row does not say "stable" twice in two colours.
+    expect(classOf(1)).toContain('border-l-success/30')
     // warn: 60% amber bar
     expect(classOf(2)).toContain('border-l-warning/60')
     // error: 70% red bar
@@ -428,6 +441,7 @@ describe('LogViewer', () => {
     })
     const searchInput = wrapper.find('input[aria-label="过滤日志"]')
     await searchInput.setValue('zzz_no_match_zzz')
+    await flushSearch(wrapper)
     expect(wrapper.text()).toContain('当前过滤无匹配')
     const clearBtn = wrapper.findAll('button').find((b) => b.text().includes('清空过滤'))
     expect(clearBtn).toBeTruthy()

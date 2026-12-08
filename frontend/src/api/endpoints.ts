@@ -192,7 +192,12 @@ export const aiApi = {
         useAuthStore().requireLogin()
       }
       const body = await resp.json().catch(() => null)
-      throw new Error(body?.detail ?? `HTTP ${resp.status}`)
+      // 抛成 axios 的形状：403 的 detail 是对象（{code, permission, message}），
+      // 直接 new Error(detail) 会在界面上渲染成 "[object Object]"，而
+      // readApiError 认得这个形状，能把权限名和那句话读出来。
+      throw Object.assign(new Error(`HTTP ${resp.status}`), {
+        response: { status: resp.status, data: body },
+      })
     }
     for await (const frame of readSSE(resp)) {
       if (frame.event === 'delta') {
@@ -205,10 +210,11 @@ export const aiApi = {
     }
   },
   analyze: (cluster: string | null, namespace: string, name: string,
-             providerId: number, logLines: string[], question: string) =>
+             providerId: number, logLines: string[], question: string,
+             signal?: AbortSignal) =>
     http.post<AIAnalyzeOut>(
       `/ai/analyze/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`,
       { provider_id: providerId, question, log_lines: logLines },
-      { params: { context: cluster || undefined }, timeout: 90_000 },
+      { params: { context: cluster || undefined }, timeout: 90_000, signal },
     ).then((r) => r.data),
 }

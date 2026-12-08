@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/input'
-import { useAiStore } from '@/stores/ai'
+import { useAiStore, type AiMode } from '@/stores/ai'
 import MarkdownAnswer from './MarkdownAnswer.vue'
 import { useClusterStore } from '@/stores/cluster'
 import { aiApi, podsApi } from '@/api/endpoints'
@@ -86,14 +86,33 @@ const endpoint = computed(() => modelEndpoint(provider.value?.api_base, provider
 /** analyze 模式发的是日志原文；ask 模式发的是集群快照。两者敏感度不同。 */
 const sendsRawContent = computed(() => ai.mode === 'analyze')
 
+/**
+ * 面板开着时换了范围（顶栏的集群 / 命名空间）。
+ *
+ * ask 的快照按「集群 + 命名空间」取的，analyze 的请求按当前集群发出去 ——
+ * 两种都会把旧证据配上新范围。所以不重载（那会清掉正在写的答案），
+ * 而是停掉提交并说清原因，让读者自己重开。
+ */
+const scopeKey = computed(() =>
+  ai.mode === 'analyze'
+    ? cluster.activeCluster
+    : `${cluster.activeCluster}\u0000${cluster.activeNamespace}`,
+)
+const scopeStale = ref(false)
+watch(scopeKey, () => {
+  if (ai.open) scopeStale.value = true
+})
+
 const canSubmit = computed(() => {
-  if (loading.value || !provider.value) return false
+  if (loading.value || !provider.value || scopeStale.value) return false
   if (ai.mode === 'ask') {
     // The context IS the question's grounding. Submitting before it has
     // loaded would ask the model with nothing to read.
     return question.value.trim().length > 0 && !loadingContext.value && context.value !== ''
   }
-  return !!(ai.pod?.logContent)
+  // 没权限读日志时 logContent 是空的，按钮必须禁用 —— 但界面要说是权限，
+  // 不是「这个 Pod 没有日志」。
+  return !!(ai.pod?.logContent) && !ai.pod?.logPermission
 })
 
 /**
@@ -196,11 +215,14 @@ let answerSeq = 0
  * for an answer nobody will read.
  */
 let answerAbort: AbortController | null = null
+/** 读者自己按了「停止」——abort 之后不该再报「超时」。 */
+let userStopped = false
 const ASK_TIMEOUT_MS = 90_000
 
 /**
- * 发出去的日志片段：最后 200 行。
+ * 发出去的日志片段：最近 200 行。
  *
+ * `ai.pod.logContent` 按约定是**时间正序**（最早在前），所以取尾部就是最近。
  * 预览和实发必须是同一份。之前的声明写的是整段日志的字符数（215984），
  * 而实际只发最后 200 行（85863）——这个面板的主打承诺是「内容发到哪里」，
  * 读者对「我的日志发出去多少」的判断一旦失真，整句话就不可信了。
@@ -261,6 +283,74 @@ async function loadContext(): Promise<void> {
 // and — in ask mode — the cluster snapshot. Watching the request counter
 // rather than `open` means asking from a different mode while the panel
 // is already up also reloads.
+/**
+ * 上一次问答。
+ *
+ * 实测：问「哪个 pod 在反复重启？」→ 答案流出 390 字符 → Esc → 重开，问题
+ * 和答案全没了。ask 模式要跑几十秒、花的是模型的钱，而误触一次 Esc 是最
+ * 容易发生的事 —— 对照这个面板的兄弟设计：日志面板为了「切 tab 不丢阅读
+ * 位置」写了一整套身份锚定，而这里的答案是完全 ephemeral 的。
+ *
+ * 所以关闭不再等于丢弃。答案存在组件实例里（面板在 App.vue 常驻，不随路由
+ * 卸载），同一种模式重开时原样还回去。
+ *
+ * 模式变了就不还：analyze 的答案配 ask 的输入框是自相矛盾的画面，所以键里
+ * 带 mode。
+ */
+interface LastExchange {
+  mode: AiMode
+  question: string
+  result: string
+  answerModel: string
+  elapsedMs: number | null
+}
+const lastExchange = ref<LastExchange | null>(null)
+/**
+ * 界面上这条答案是「还回来的上一条」，不是刚问出来的。
+ *
+ * 没有这个标记，读者会把上一条当成他新问题的答案 —— 一句关于另一个问题的
+ * 话，读起来像是对他现在这个问题的回答。实测重开时上下文已经重新抓过
+ * （8 告警→7），上一条的依据确实可能已经过时。
+ */
+const restored = ref(false)
+
+/** 存下当前这条：只在真的有答案时存（空答案存了也没用）。 */
+function rememberExchange(): void {
+  if (!result.value) return
+  lastExchange.value = {
+    mode: ai.mode,
+    question: question.value,
+    result: result.value,
+    answerModel: answerModel.value,
+    elapsedMs: elapsedMs.value,
+  }
+}
+
+/** 还回上一条——只在模式相同时。 */
+function restoreExchange(): void {
+  const last = lastExchange.value
+  if (!last || last.mode !== ai.mode) return
+  question.value = last.question
+  result.value = last.result
+  answerModel.value = last.answerModel
+  elapsedMs.value = last.elapsedMs
+  restored.value = true
+}
+
+/** 「新问题」：读者确实要重问，而不是误触了 Esc。 */
+function startNewQuestion(): void {
+  lastExchange.value = null
+  restored.value = false
+  result.value = ''
+  question.value = ''
+  error.value = ''
+  errorPermission.value = null
+  answerModel.value = ''
+  elapsedMs.value = null
+  copied.value = false
+  if (ai.mode === 'ask') void loadContext()
+}
+
 watch(
   () => ai.requestId,
   () => {
@@ -268,9 +358,19 @@ watch(
     // 关掉面板 → 再打开」之后，上一条流的后续片段会落进新面板里 ——
     // 一个用户没问过的问题，答案自己长了出来。answerSeq 递增作废旧流，
     // abort 直接把它掐掉。
+    //
+    // 先把已有的答案存下来：上一条流被 abort 了，但它已经写出来的部分还是
+    // 读者花时间等来的，不能随手丢。
+    rememberExchange()
     answerSeq++
     answerAbort?.abort()
     answerAbort = null
+    // loading 不在重置清单里，于是「提问中重开面板」之后旧 submit 的 finally
+    // 因 answerSeq 已变而跳过，loading 永远停在 true —— 按钮再也不能点了。
+    loading.value = false
+    userStopped = false
+    scopeStale.value = false
+    resetDeltas()
     result.value = ''
     error.value = ''
     errorPermission.value = null
@@ -286,8 +386,44 @@ watch(
     answerModel.value = ''
     void loadProvider()
     if (ai.mode === 'ask') void loadContext()
+    // 清完之后把上一条还回来（模式相同时）。
+    restoreExchange()
   },
 )
+
+/**
+ * 流式答案按帧合批。
+ *
+ * 每个 delta 都重解析整篇 markdown、重建整棵 vnode 树，而答案在几十秒里
+ * 一直变长 —— 近似 O(n²)。实测（400 段 delta）：一个 674ms 的长任务。
+ * 缓冲 delta、每帧 flush 一次，解析次数从「每 delta 一次」降到「每帧一次」。
+ */
+let deltaBuffer = ''
+let flushHandle = 0
+
+function flushDeltas(mine: number): void {
+  if (flushHandle) { cancelAnimationFrame(flushHandle); flushHandle = 0 }
+  if (mine !== answerSeq) { deltaBuffer = ''; return }
+  if (!deltaBuffer) return
+  result.value += deltaBuffer
+  deltaBuffer = ''
+}
+
+function onDelta(text: string, mine: number): void {
+  if (mine !== answerSeq) return
+  deltaBuffer += text
+  if (flushHandle) return
+  flushHandle = requestAnimationFrame(() => {
+    flushHandle = 0
+    flushDeltas(mine)
+  })
+}
+
+/** 新的一次提问/重开/关闭：缓冲属于上一条流，不能留给下一条。 */
+function resetDeltas(): void {
+  if (flushHandle) { cancelAnimationFrame(flushHandle); flushHandle = 0 }
+  deltaBuffer = ''
+}
 
 async function submit(): Promise<void> {
   if (!provider.value) {
@@ -298,6 +434,11 @@ async function submit(): Promise<void> {
   answerAbort?.abort()
   const controller = new AbortController()
   answerAbort = controller
+  userStopped = false
+  resetDeltas()
+  // 新提交就是新答案：上一条已经让位，「还回来的」标记跟着消失。
+  restored.value = false
+  lastExchange.value = null
   const timer = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS)
   loading.value = true
   error.value = ''
@@ -314,6 +455,7 @@ async function submit(): Promise<void> {
         provider.value.id,
         logExcerpt.value.text.split('\n'),
         t('ai.analyzePrompt'),
+        controller.signal,
       )
       if (mine !== answerSeq) return
       result.value = out.answer
@@ -327,20 +469,22 @@ async function submit(): Promise<void> {
         provider.value.id,
         question.value.trim(),
         context.value,
-        (text) => {
-          if (mine !== answerSeq) return
-          result.value += text
-        },
+        (text) => onDelta(text, mine),
         controller.signal,
       )
+      // 流的最后一段不能留在缓冲里等下一帧 —— 答案已经写完了。
+      flushDeltas(mine)
       if (mine !== answerSeq) return
       answerModel.value = provider.value.model
       elapsedMs.value = Date.now() - started
     }
   } catch (e: any) {
     if (mine !== answerSeq) return
-    if (e?.name === 'AbortError') {
-      error.value = t('ai.askTimeout')
+    // fetch 断掉是 AbortError，axios 断掉是 CanceledError —— 同一个动作。
+    const aborted = e?.name === 'AbortError' || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED'
+    if (aborted) {
+      // 读者自己按了「停止」：那不是失败，也不用报错。
+      if (!userStopped) error.value = t('ai.askTimeout')
     } else {
       // 后端的 detail 在权限拒绝时是一个对象
       // （{code, permission, message}）——直接塞进界面会渲染出原始 JSON。
@@ -361,7 +505,28 @@ async function submit(): Promise<void> {
 
 onUnmounted(() => {
   answerAbort?.abort()
+  resetDeltas()
 })
+
+/** 读者按「停止」：掐掉在飞的请求，不等它跑完。 */
+function stop(): void {
+  userStopped = true
+  answerAbort?.abort()
+}
+
+// 关面板要真的停掉在飞的请求 —— 注释一直这么写，但 watch 的是 requestId
+// 而不是 open，所以「关掉」从来不会 abort，模型继续计费到超时。
+watch(
+  () => ai.open,
+  (open) => {
+    if (open) return
+    answerSeq++
+    answerAbort?.abort()
+    answerAbort = null
+    loading.value = false
+    resetDeltas()
+  },
+)
 
 async function copyAnswer() {
   try {
@@ -483,7 +648,19 @@ const answerMeta = computed(() => {
         </div>
 
         <template v-if="ai.mode === 'analyze' && ai.pod">
-          <div>
+          <!--
+            没权限读这个 Pod 的日志：说「没权限」，不说「最近 0 行」。
+            后者是关于这个 Pod 的一句假事实，而读者会据此去做别的检查。
+          -->
+          <div
+            v-if="ai.pod.logPermission"
+            class="flex items-start gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning"
+            role="alert"
+          >
+            <AlertTriangle :size="14" :stroke-width="1.75" class="mt-px shrink-0" />
+            <span>{{ t('ai.askAdmin', { permission: ai.pod.logPermission }) }}</span>
+          </div>
+          <div v-else>
             <!--
               声明实发的量。这个面板的主打承诺是「内容发到哪里」，
               读者对「我的日志发出去多少」的判断必须和实际一致——
@@ -539,7 +716,6 @@ const answerMeta = computed(() => {
               :rows="3"
               :placeholder="t('ai.askQuestionPlaceholder')"
               :aria-label="t('ai.askQuestionLabel')"
-              @keydown.enter.exact.prevent
               @keydown.meta.enter.prevent="submit"
               @keydown.ctrl.enter.prevent="submit"
             />
@@ -548,7 +724,35 @@ const answerMeta = computed(() => {
         </template>
 
         <div v-if="result">
-          <h4 class="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wide">{{ t('ai.answerLabel') }}</h4>
+          <!--
+            还回来的上一条要说清它是上一条。
+            实测：重开面板时上下文已经重新抓过（8 告警→7），所以上一条的依据
+            可能已经过时 —— 不说清的话，读者会把一句关于旧问题的答案当成他
+            现在这个问题的答案。
+          -->
+          <p
+            v-if="restored"
+            class="mb-2 rounded-md border border-warning-border bg-warning-bg px-2 py-1 text-xs text-warning"
+            role="status"
+          >
+            {{ t('ai.restoredAnswer') }}
+          </p>
+          <div class="flex items-center gap-2 mb-2">
+            <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{{ t('ai.answerLabel') }}</h4>
+            <!--
+              还回来的上一条要能看出来，并能主动丢掉。
+              没有这个出口，读者就被锁在上一条里 —— 而他重开面板往往是因为
+              想问别的。
+            -->
+            <button
+              v-if="!loading"
+              type="button"
+              class="ml-auto text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm"
+              @click="startNewQuestion"
+            >
+              {{ t('ai.newQuestion') }}
+            </button>
+          </div>
           <!--
             ponytail: 答案按 markdown 排版，但绝不走 v-html。
             LLM 的输出是不可信文本，所以这里渲染的是 @/utils/markdown 解析出来
@@ -592,7 +796,15 @@ const answerMeta = computed(() => {
       </div>
 
       <div class="border-t border-border p-3">
-        <Button class="w-full" :loading="loading" :disabled="!canSubmit" @click="submit">
+        <p v-if="scopeStale" class="mb-2 text-xs text-warning" role="alert">
+          {{ t('ai.scopeStale') }}
+        </p>
+        <!-- 在飞的时候给的是「停止」，不是「提问」—— 等待几十秒里唯一能做的
+             有意义的事就是掐掉它。 -->
+        <Button v-if="loading" variant="outline" class="w-full" @click="stop">
+          {{ t('ai.stop') }}
+        </Button>
+        <Button v-else class="w-full" :disabled="!canSubmit" @click="submit">
           <template #icon>
             <Send :size="14" :stroke-width="1.75" />
           </template>

@@ -57,6 +57,19 @@ function askButton(): HTMLButtonElement {
   return btn
 }
 
+/** analyze 模式的提交按钮。loading 时它被「停止」换掉 —— 找不到就是还在飞。 */
+function analyzeButton(): HTMLButtonElement {
+  const btn = Array.from(document.querySelectorAll('button'))
+    .find((b) => b.textContent?.trim() === '分析')
+  if (!btn) throw new Error('no analyze button in the DOM (still loading?)')
+  return btn
+}
+
+/** 流式答案按帧合批，所以断言之前要等一帧。 */
+function frame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()))
+}
+
 describe('AIPanel streaming', () => {
   it('does not let a previous session\'s stream write into a reopened panel', async () => {
     const store = useAiStore()
@@ -84,6 +97,7 @@ describe('AIPanel streaming', () => {
     await flushPromises()
     askButton().click()
     await flushPromises()
+    await frame()
     expect(document.body.textContent).toContain('第一段')
 
     // The reader closes the panel and asks something else. The old stream
@@ -91,14 +105,58 @@ describe('AIPanel streaming', () => {
     store.close()
     store.openAsk()
     await flushPromises()
-    expect(document.body.textContent).not.toContain('第一段')
+    await frame()
+    // 第一段 is now deliberately kept — closing the panel must not throw away
+    // an answer the reader waited tens of seconds for (and paid for). What it
+    // must NOT do is present it as a fresh answer: the panel says it is the
+    // previous one.
+    expect(document.body.textContent).toContain('第一段')
+    expect(document.body.textContent).toContain('这是上一次提问的答案')
 
     // The tail of the OLD answer arrives now.
     release()
     await flushPromises()
+    await frame()
 
     // It must not land in the new panel.
     expect(document.body.textContent).not.toContain('第二段')
+  })
+
+  it('drops the restored answer once the reader asks a new question', async () => {
+    const store = useAiStore()
+    ;(aiApi.askStream as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_id: number, _q: string, _c: string, onDelta: (t: string) => void) => {
+        onDelta('旧答案')
+      },
+    )
+    mountPanel()
+    store.openAsk()
+    await flushPromises()
+    const input = document.querySelector('#ai-question') as HTMLTextAreaElement
+    input.value = '第一个问题'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    askButton().click()
+    await flushPromises()
+    await frame()
+    expect(document.body.textContent).toContain('旧答案')
+
+    store.close()
+    store.openAsk()
+    await flushPromises()
+    await frame()
+    expect(document.body.textContent).toContain('旧答案')
+
+    // 「新问题」：上一条真的丢掉，标记也跟着消失。
+    const fresh = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.trim() === '新问题',
+    ) as HTMLButtonElement
+    expect(fresh).toBeTruthy()
+    fresh.click()
+    await flushPromises()
+    await frame()
+    expect(document.body.textContent).not.toContain('旧答案')
+    expect(document.body.textContent).not.toContain('这是上一次提问的答案')
   })
 })
 
@@ -121,10 +179,14 @@ describe('AIPanel 提问框', () => {
     box.dispatchEvent(new Event('input'))
     await flushPromises()
 
-    // Enter inserts a newline — it must not submit.
-    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    // Enter inserts a newline — it must not submit, and it must not be
+    // swallowed either: a `.prevent` on a no-op handler used to block the
+    // newline, so Enter did nothing at all while the hint promised a newline.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    box.dispatchEvent(enter)
     await flushPromises()
     expect(aiApi.askStream).not.toHaveBeenCalled()
+    expect(enter.defaultPrevented).toBe(false)
 
     // ⌘+Enter submits.
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }))
@@ -143,5 +205,95 @@ describe('AIPanel 提问框', () => {
     // kube-system" — the model got a namespace and a list of pods from
     // somewhere else.
     expect(podsApi.stats).toHaveBeenCalledWith('demo-cluster', 'default')
+  })
+})
+
+describe('AIPanel 日志片段', () => {
+  it('发出去的是最近 200 行，按时间正序', async () => {
+    const store = useAiStore()
+    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      answer: 'ok', model: 'm', latency_ms: 1,
+    })
+    mountPanel()
+    // 调用方的约定：logContent 是时间正序（最早在前）。
+    const lines = Array.from({ length: 300 }, (_, i) => `line-${i}`)
+    store.openAnalyze({ namespace: 'default', name: 'p', logContent: lines.join('\n') })
+    await flushPromises()
+    analyzeButton().click()
+    await flushPromises()
+
+    // 面板取尾部 200 行 = 最近 200 行；prompt 告诉模型 most recent last，
+    // 所以顺序也必须是正序 —— 这两件事都建立在同一个约定上。
+    const sent = (aiApi.analyze as unknown as ReturnType<typeof vi.fn>)
+      .mock.calls[0][4] as string[]
+    expect(sent).toHaveLength(200)
+    expect(sent[0]).toBe('line-100')
+    expect(sent[sent.length - 1]).toBe('line-299')
+  })
+
+  it('没权限读日志时说没权限，不说「最近 0 行」', async () => {
+    const store = useAiStore()
+    mountPanel()
+    store.openAnalyze({
+      namespace: 'default', name: 'p', logContent: '', logPermission: 'pods.logs',
+    })
+    await flushPromises()
+
+    // 「最近 0 行」是关于这个 Pod 的一句假事实 —— 值班的人会据此去做别的检查。
+    expect(document.body.textContent).toContain('pods.logs')
+    expect(document.body.textContent).not.toContain('最近 0 行')
+    expect(analyzeButton().disabled).toBe(true)
+  })
+})
+
+describe('AIPanel 在飞的请求', () => {
+  it('提问中重开面板，按钮不会永久禁用', async () => {
+    const store = useAiStore()
+    // 永远不 resolve：loading 停在 true。
+    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      () => new Promise(() => {}),
+    )
+    mountPanel()
+    store.openAnalyze({ namespace: 'default', name: 'p', logContent: 'a\nb' })
+    await flushPromises()
+    analyzeButton().click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('停止')
+
+    // 重开：旧 submit 的 finally 因 answerSeq 已变而跳过，loading 以前没人清，
+    // 于是按钮永远点不了，只能刷新页面。
+    store.openAnalyze({ namespace: 'default', name: 'p', logContent: 'a\nb' })
+    await flushPromises()
+    expect(analyzeButton().disabled).toBe(false)
+  })
+
+  it('「停止」掐掉请求，并且不报超时', async () => {
+    const store = useAiStore()
+    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (...args: unknown[]) => new Promise((_resolve, reject) => {
+        const signal = args[6] as AbortSignal
+        signal.addEventListener('abort', () => {
+          const e: any = new Error('canceled')
+          e.name = 'CanceledError'
+          e.code = 'ERR_CANCELED'
+          reject(e)
+        })
+      }),
+    )
+    mountPanel()
+    store.openAnalyze({ namespace: 'default', name: 'p', logContent: 'a\nb' })
+    await flushPromises()
+    analyzeButton().click()
+    await flushPromises()
+
+    const stop = Array.from(document.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === '停止')
+    if (!stop) throw new Error('no stop button while loading')
+    stop.click()
+    await flushPromises()
+
+    // 读者自己停的，不是模型超时。
+    expect(document.body.textContent).not.toContain('超时')
+    expect(analyzeButton().disabled).toBe(false)
   })
 })

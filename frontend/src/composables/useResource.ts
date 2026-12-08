@@ -87,11 +87,11 @@ export function useResource<T>(fetcher: () => Promise<T>, opts: Options<T> = {})
       // for the permission denial. Printing an object gives the reader
       // "[object Object]", so read the sentence out of the shape and fall
       // back to the status code when the shape carries none.
-      const { status, message, permission } = readApiError(e)
+      const { status, message, permission, network } = readApiError(e)
       errorStatus.value = status
       errorPermission.value = permission
       error.value = message
-        ?? (status ? `HTTP ${status}` : t('state.error'))
+        ?? (status ? `HTTP ${status}` : network ? t('state.networkError') : t('state.error'))
     } finally {
       if (mySeq === seq) loading.value = false
     }

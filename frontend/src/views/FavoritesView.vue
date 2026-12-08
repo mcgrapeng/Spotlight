@@ -25,7 +25,14 @@ const { data: _raw, loading, error, reload: load } = useResource<FavoriteOut[]>(
 const favorites = computed(() => _raw.value ?? [])
 
 async function remove(id: number) {
-  await favoritesApi.remove(id)
+  try {
+    await favoritesApi.remove(id)
+  } catch {
+    // 失败时卡片必须留在原地：先改本地再等服务端的话，读者看到的是一条
+    // 删掉了的收藏，而它其实还在。
+    toast.error(t('favorites.deleteFailed'))
+    return
+  }
   toast.success(t('toast.favoriteDeleted'))
   // Optimistic local remove — re-list on next mount. Write the source ref,
   // not the readonly derived computed.

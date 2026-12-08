@@ -17,6 +17,11 @@ http.interceptors.response.use(
     if (err?.response?.status === 401 && !url.includes('/auth/login')) {
       const { useAuthStore } = await import('@/stores/auth')
       useAuthStore().requireLogin()
+      // 会话没了，localStorage 里 `cached:` 下的快照属于上一个用户。只做
+      // requireLogin() 的话，下一个人登录同一浏览器会直接吃到别人的
+      // 命名空间列表 —— 不报错，只是数据是别人的。
+      const { useClusterStore } = await import('@/stores/cluster')
+      useClusterStore().clearCachedSnapshots()
     }
     // 409 = the backend cannot find the context this session is asking for,
     // which almost always means the browser is holding a cluster name from a
@@ -29,7 +34,7 @@ http.interceptors.response.use(
     // answer 409 again and the interceptor would fire forever.
     if (err?.response?.status === 409 && !url.includes('/clusters')) {
       const { useClusterStore } = await import('@/stores/cluster')
-      await useClusterStore().loadClusters().catch(() => {})
+      await useClusterStore().recoverFromUnknownContext().catch(() => {})
     }
     return Promise.reject(err)
   },

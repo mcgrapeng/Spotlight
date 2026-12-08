@@ -96,6 +96,21 @@ export const useClusterStore = defineStore('cluster', () => {
     }
   }
 
+  /**
+   * 409 = 后端不认这个 context。
+   *
+   * 必须走网络重列：缓存里那份正是让我们拿到 409 的旧列表（5 分钟 TTL 内
+   * loadOrHydrate 根本不发请求）。而且这里**允许丢掉当前选择** ——
+   * refreshClusters() 刻意不丢，是因为那里的选择是读者刚做的；这里的
+   * 选择是后端已经否掉的。
+   */
+  async function recoverFromUnknownContext() {
+    try {
+      await clustersFetch.load()
+      adoptClusters()
+    } catch { /* silent — 同 loadClusters() */ }
+  }
+
   /** Drop a selection the current session cannot see, then pick a default. */
   function adoptClusters() {
     // A selection restored from localStorage belongs to whoever used this
@@ -153,21 +168,18 @@ export const useClusterStore = defineStore('cluster', () => {
     persist()
   }
 
-  /** Wipe all cluster state, both in memory and in localStorage. Called on
-   *  logout so the next login starts from a blank slate. */
-  function reset() {
-    clusters.value = []
-    namespaces.value = []
-    activeCluster.value = null
-    activeNamespace.value = '_all'
-    clustersFetch.rekey('clusters:list')
-    nsFetch.rekey('')
+  /**
+   * 清掉 useCachedFetch 写进 localStorage 的所有快照。
+   *
+   * `cached:` 前缀下是**另一个用户**的集群 / 命名空间 / Pod。会话过期（401）
+   * 时也必须清，否则下一个人登录同一浏览器会直接吃到上一个人的命名空间
+   * 列表 —— 不报错，只是数据是别人的。
+   *
+   * 按索引遍历而不是 Object.keys：后者在非标准 Storage shim 上会返回方法名，
+   * 并且漏掉真实条目。
+   */
+  function clearCachedSnapshots() {
     try {
-      localStorage.removeItem(SELECTION_KEY)
-      // `cached:` is the prefix useCachedFetch writes; everything under it is
-      // a snapshot of another user's clusters/namespaces/pods. Iterate by
-      // index rather than Object.keys — that returns the method names on a
-      // non-standard Storage shim, and misses every real entry.
       const doomed: string[] = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
@@ -177,9 +189,23 @@ export const useClusterStore = defineStore('cluster', () => {
     } catch { /* private mode / disabled storage */ }
   }
 
+  /** Wipe all cluster state, both in memory and in localStorage. Called on
+   *  logout so the next login starts from a blank slate. */
+  function reset() {
+    clusters.value = []
+    namespaces.value = []
+    activeCluster.value = null
+    activeNamespace.value = '_all'
+    clustersFetch.rekey('clusters:list')
+    nsFetch.rekey('')
+    try { localStorage.removeItem(SELECTION_KEY) } catch { /* private mode */ }
+    clearCachedSnapshots()
+  }
+
   return {
     clusters, namespaces, activeCluster, activeNamespace, currentCluster,
-    loadClusters, refreshClusters, loadNamespaces, setCluster, setNamespace,
+    loadClusters, refreshClusters, recoverFromUnknownContext,
+    clearCachedSnapshots, loadNamespaces, setCluster, setNamespace,
     restore, reset,
   }
 })

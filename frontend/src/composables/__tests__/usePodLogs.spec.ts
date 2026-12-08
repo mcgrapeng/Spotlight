@@ -141,6 +141,26 @@ describe('usePodLogs — no flash on the pod page', () => {
     expect(history).toHaveBeenCalledTimes(1)
   })
 
+  it('loadEarlier() re-fetches the same target with the backend maximum tail', async () => {
+    // 「更早的日志」以前没有任何动作能得到：窗口只有最近 500 行，而三小时前
+    // 那次 OOMKilled 就在窗口外。loadEarlier 把 tail 放大到后端上限再回填一次。
+    const history = vi.spyOn(podsApi, 'historyLogs').mockResolvedValue(lines(5, 'A'))
+    const { api } = mountLogs(ref('prod'), ref('ns'), ref('a'))
+    await new Promise((r) => setTimeout(r, 5))
+    expect(history).toHaveBeenCalledTimes(1)
+    expect(history.mock.calls[0]![4]).toBe(500)
+
+    history.mockResolvedValue(lines(9, 'B'))
+    await api.loadEarlier()
+    await new Promise((r) => setTimeout(r, 5))
+
+    // 同一个目标也必须重新回填 —— start() 对同一目标默认跳过历史。
+    expect(history).toHaveBeenCalledTimes(2)
+    expect(history.mock.calls[1]![4]).toBe(5000)
+    expect(api.lines.value).toHaveLength(9)
+    expect(api.lines.value[0]!.content).toBe('B-8')   // 仍然最新在前
+  })
+
   it('does not duplicate lines when the tab is re-opened with a backlog waiting', async () => {
     // The regression this locks down. Both the history backfill and the
     // follow-stream read the same last-N window, so on a same-target re-open

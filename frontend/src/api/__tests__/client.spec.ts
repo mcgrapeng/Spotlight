@@ -5,10 +5,18 @@ import type { InternalAxiosRequestConfig } from 'axios'
 // cluster list itself goes through the same guard, so a session with no
 // cluster chosen answered 409 there too — and the interceptor fired again,
 // and again, forever.
-const { loadClusters } = vi.hoisted(() => ({
-  loadClusters: vi.fn(() => Promise.resolve()),
+//
+// The 409 path must force the network: the cached list is exactly what made
+// the backend answer 409, so re-reading it would loop forever inside the TTL.
+const { recoverFromUnknownContext, clearCachedSnapshots, requireLogin } = vi.hoisted(() => ({
+  recoverFromUnknownContext: vi.fn(() => Promise.resolve()),
+  clearCachedSnapshots: vi.fn(),
+  requireLogin: vi.fn(),
 }))
-vi.mock('@/stores/cluster', () => ({ useClusterStore: () => ({ loadClusters }) }))
+vi.mock('@/stores/cluster', () => ({
+  useClusterStore: () => ({ recoverFromUnknownContext, clearCachedSnapshots }),
+}))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ requireLogin }) }))
 
 import { http } from '@/api/client'
 
@@ -36,18 +44,46 @@ function answerWith(status: number): string[] {
 }
 
 describe('the 409 handler', () => {
-  beforeEach(() => loadClusters.mockClear())
+  beforeEach(() => {
+    recoverFromUnknownContext.mockClear()
+    clearCachedSnapshots.mockClear()
+    requireLogin.mockClear()
+  })
 
   it('re-lists the clusters when some other request is what failed', async () => {
     answerWith(409)
     await expect(http.get('/pods')).rejects.toBeTruthy()
-    expect(loadClusters).toHaveBeenCalledTimes(1)
+    expect(recoverFromUnknownContext).toHaveBeenCalledTimes(1)
   })
 
   it('does not re-list the clusters when the cluster list itself is what failed', async () => {
     const calls = answerWith(409)
     await expect(http.get('/clusters')).rejects.toBeTruthy()
-    expect(loadClusters).not.toHaveBeenCalled()
+    expect(recoverFromUnknownContext).not.toHaveBeenCalled()
     expect(calls).toEqual(['/clusters'])
+  })
+})
+
+describe('the 401 handler', () => {
+  beforeEach(() => {
+    recoverFromUnknownContext.mockClear()
+    clearCachedSnapshots.mockClear()
+    requireLogin.mockClear()
+  })
+
+  it('drops the cached snapshots of whoever used this browser before', async () => {
+    answerWith(401)
+    await expect(http.get('/pods')).rejects.toBeTruthy()
+    expect(requireLogin).toHaveBeenCalledTimes(1)
+    // Otherwise the next person to log in here inherits the previous user's
+    // namespaces — no error, just someone else's data.
+    expect(clearCachedSnapshots).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a failed login attempt alone', async () => {
+    answerWith(401)
+    await expect(http.post('/auth/login', {})).rejects.toBeTruthy()
+    expect(requireLogin).not.toHaveBeenCalled()
+    expect(clearCachedSnapshots).not.toHaveBeenCalled()
   })
 })
