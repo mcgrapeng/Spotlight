@@ -3,16 +3,21 @@
 @tailwind utilities;
 
 /*
- * rem 在这个项目里只当 px 用。
+ * root 字号跟着用户的浏览器设置走。
  *
- * Tailwind 的间距 / 圆角是 rem，而字号档全是固定 px（tailwind.config.js）。
- * root 字号一旦不是 16px（用户在浏览器里把默认字号调大），间距和圆角会涨
- * 而文字不动 —— 比例反转，12px 的日志正文配 20px 的外壳留白。钉住 root，
- * 两套单位永远一致；浏览器缩放（Ctrl +/-）照旧整体缩放，动效和布局都不受影响。
+ * 这里曾经钉死 `html { font-size: 16px }`，理由是「间距 / 圆角是 rem 而字号
+ * 档是 px，root 一变比例就反转」。实测那个前提不成立：字号档改成 rem 之后
+ * 文字和间距一起放大，比例**不会**反转 —— 而钉死 root 意味着用户在浏览器里
+ * 把默认字号调大时，整个应用一个像素都不动（实测 root 16→32px，text-xs 始终
+ * 是 12px）。
+ *
+ * 字号档（tailwind.config.js）现在是 rem，默认观感与 px 时完全一致；浏览器
+ * 缩放（Ctrl +/-）照旧整体缩放。
+ *
+ * 实测：root 20px（「大」）时 text-xs/sm/base = 15/16.25/17.5px，行高 57→71px，
+ * 无横向溢出；root 32px（200%，WCAG 1.4.4）时 text-xs = 24px，表格在自己的
+ * 容器里横向滚，页面本身不溢出。
  */
-html {
-  font-size: 16px;
-}
 
 /*
  * 自托管字体：Geist + Geist Mono（可变字重，woff2，SIL OFL 1.1）。

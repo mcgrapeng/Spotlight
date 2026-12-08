@@ -237,6 +237,10 @@ export default {
     filterByType: 'Filter by type',
     filterAll: 'All',
     showingLatest: 'Showing the latest {count} events',
+    // The sidebar badge counts the last 5 minutes; this page lists every
+    // Warning. Stating both side by side means the reader never has to guess
+    // which one is right (measured: badge 7 / page 8).
+    recentWarnings: '{count} of them in the last {minutes} min',
     nsCurrent: 'Current namespace: {namespace} · switch to',
     nsAllHint: 'to see all cluster events',
     emptyTitle: 'No events in this namespace',
@@ -631,6 +635,13 @@ export default {
     networkError: 'Cannot reach the backend (network down or timed out)',
     loading: 'Loading…',
     retry: 'Retry',
+  },
+  // The banner shown when the browser reports being offline. No full-page
+  // degradation: the last snapshot is still worth reading, but say how old.
+  offline: {
+    banner: 'You are offline — this is the data from before the connection dropped',
+    bannerSeconds: '{seconds}s ago',
+    bannerMinutes: '{minutes} min ago',
   },
   cluster: {
     select: 'Select cluster',

@@ -253,6 +253,9 @@ export default {
     filterByType: '按类型过滤',
     filterAll: '全部',
     showingLatest: '仅显示最近 {count} 条事件',
+    // 侧边栏徽标数的是「最近 5 分钟」，这一页列的是全部 Warning。两个数字
+    // 并排说出来，读者不用猜哪个是真的（实测：徽标 7 / 页面 8）。
+    recentWarnings: '其中最近 {minutes} 分钟 {count} 条',
     nsCurrent: '当前筛选 namespace: {namespace} · 切换到',
     nsAllHint: '查看全集群事件',
     emptyTitle: '该命名空间下没有事件',
@@ -644,6 +647,12 @@ export default {
     networkError: '连不上后端（网络中断或超时）',
     loading: '加载中…',
     retry: '重试',
+  },
+  // 浏览器报告离线时的提示条。不整页降级：旧快照仍然能看，但要说清它多旧。
+  offline: {
+    banner: '你已离线，屏幕上是断网前的数据',
+    bannerSeconds: '{seconds} 秒前',
+    bannerMinutes: '{minutes} 分钟前',
   },
   cluster: {
     select: '选择集群',

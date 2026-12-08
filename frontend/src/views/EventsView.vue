@@ -177,6 +177,29 @@ const VALID_TYPES = new Set(['Warning', 'Normal'])
 // 默认值又会把人按回 Warning，「全部」这一档就永远点不动了。
 const hasWarnings = computed(() => countByType.value.Warning > 0)
 
+/**
+ * 最近 5 分钟的告警数 —— 和侧边栏徽标**同一个口径**。
+ *
+ * 实测（真实集群）：徽标 7（最近 5 分钟），而这一页写 8（831 条里的
+ * Warning）。两个数字在同一屏上都说得通，读者只能猜哪个是真的。
+ *
+ * 不改这一页的默认筛选去迁就徽标：那会把 22 条告警里的 14 条藏起来
+ * （BackOff / FailedScheduling / Unhealthy，20 分钟前的）—— 对一个值班工具
+ * 来说，20 分钟前的 FailedScheduling 仍然要人看。
+ *
+ * 所以两个数都说出来：这一行是「全部 Warning」，旁边补一句「其中最近 5 分钟
+ * N 条」—— 读者在徽标上看到的那个数字，在这页上找得到。
+ */
+const RECENT_WINDOW_MIN = 5
+const recentWarnings = computed(() => {
+  const cutoff = dayjs().subtract(RECENT_WINDOW_MIN, 'minute')
+  let n = 0
+  for (const e of events.value ?? []) {
+    if (e.type === 'Warning' && e.last_seen && dayjs(e.last_seen).isAfter(cutoff)) n++
+  }
+  return n
+})
+
 const typeFilter = computed<'all' | 'Warning' | 'Normal'>({
   get() {
     const v = route.query.type as string | undefined
@@ -334,6 +357,11 @@ useEventListener(window, 'resize', () => {
           -->
           <template v-if="groups.length < filtered.length">
             · {{ t('events.folded', { events: filtered.length, rows: groups.length }) }}
+          </template>
+          <!-- 侧边栏徽标数的是「最近 5 分钟」，这一页列的是全部。两个数在这里
+               并排说出来，读者不用猜哪个对。 -->
+          <template v-if="countByType.Warning > 0">
+            · {{ t('events.recentWarnings', { count: recentWarnings, minutes: RECENT_WINDOW_MIN }) }}
           </template>
         </span>
       </div>

@@ -147,8 +147,8 @@ watch(wrapMode, (m) => {
   estSingleCount = 0
   estRunSum = 0
   estRunCount = 0
-  estSingle = LINE_HEIGHT
-  estRun = LINE_HEIGHT
+  estSingle = lineHeight()
+  estRun = lineHeight()
   nextTick(() => {
     rebuildOffsets()
     recomputeVirtualRange()
@@ -421,7 +421,31 @@ const groups = computed<Group[]>(() =>
 // the measurement. The previous revision tagged individual rows and summed
 // them per key, and it left a 962px hole: folded runs and expanded JSON
 // panels carried no key at all.
-const LINE_HEIGHT = 22
+/**
+ * 未渲染的组用这个估算高度（真实高度由 measureRendered 从 DOM 量）。
+ *
+ * 以前是写死的 22。现在字号档是 rem（tailwind.config.js），root 不是 16px
+ * 时行高会变 —— 写死的 22 会让估算偏离真实值，偏移表跟着飘。
+ *
+ * 从 root 字号推：日志正文是 text-xs（0.75rem），行高 1rem + py-0.5（上下各
+ * 2px）。默认 root=16px 时正好是 22。量不到时退回 22。
+ *
+ * 写成函数而不是模块级常量：下面 estSingle / estRun 在声明时就要读它，而
+ * 那个时刻 document 可能还不存在（测试里根本没有 body）。
+ */
+function lineHeight(): number {
+  if (typeof document === 'undefined' || !document.body) return 22
+  const probe = document.createElement('div')
+  probe.className = 'text-xs'
+  probe.style.cssText = 'position:absolute;visibility:hidden;height:auto;white-space:nowrap'
+  probe.textContent = 'x'
+  document.body.appendChild(probe)
+  const lh = parseFloat(getComputedStyle(probe).lineHeight)
+  probe.remove()
+  // 行盒高 = line-height + py-0.5（上下各 2px）。1rem 在 root=16 时是 16px，
+  // 加上 4px 的 padding 得到 22。
+  return Number.isFinite(lh) && lh > 0 ? lh + 4 : 22
+}
 const BUFFER = 8
 // How close to the top still counts as "following the tail". Everything
 // below it is history.
@@ -454,8 +478,8 @@ let estSingleSum = 0
 let estSingleCount = 0
 let estRunSum = 0
 let estRunCount = 0
-let estSingle = LINE_HEIGHT
-let estRun = LINE_HEIGHT
+let estSingle = 22
+let estRun = 22
 const estSamples = new Map<string, { h: number; run: boolean }>()
 
 // Prefix sum of group heights. offsets[i] is the distance from the top of
@@ -517,7 +541,7 @@ function recomputeVirtualRange(): void {
     scrollTop: el.scrollTop,
     viewportHeight: el.clientHeight,
     autoFollow: autoFollow.value,
-    lineHeight: LINE_HEIGHT,
+    lineHeight: lineHeight(),
     buffer: BUFFER,
     indexAt,
   })
@@ -2421,7 +2445,7 @@ const helpRows = computed(() => [
             -->
             <div
               :class="cn(
-                'grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline px-3 leading-[22px] min-h-[22px] border-l-[3px] relative severity-row',
+                'grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline px-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] relative severity-row',
                 'hover:bg-muted/40 transition-[color,background-color,border-color,opacity] ease-app dur-base',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
@@ -2459,7 +2483,7 @@ const helpRows = computed(() => [
               </span>
               <!-- Col 2: severity badge (sticky) -->
               <span
-                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-background z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
+                class="max-sm:hidden sm:inline-flex sticky left-[6.25rem] bg-background z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
                 :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
               >
                 <!--
@@ -2524,7 +2548,7 @@ const helpRows = computed(() => [
             </div>
             <div
               v-if="group.lines[0].isJson && jsonExpanded.has(`${group.key}`)"
-              class="ml-[184px] mr-3 mb-1 mt-1 px-3 py-2 rounded-md bg-muted/40 border border-border text-xs overflow-x-auto font-mono"
+              class="ml-[11.5rem] mr-3 mb-1 mt-1 px-3 py-2 rounded-md bg-muted/40 border border-border text-xs overflow-x-auto font-mono"
             >
               <div
                 v-for="jl in formatJsonLines(group.lines[0].raw)"
@@ -2543,7 +2567,7 @@ const helpRows = computed(() => [
           <template v-else>
             <div
               :class="cn(
-                'grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline px-3 leading-[22px] min-h-[22px] border-l-[3px] cursor-pointer select-none relative group/fold severity-row',
+                'grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline px-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] cursor-pointer select-none relative group/fold severity-row',
                 'hover:bg-muted/40 active:bg-muted/60 transition-[color,background-color,border-color,opacity] ease-app dur-base',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
@@ -2585,7 +2609,7 @@ const helpRows = computed(() => [
                 {{ fmtLocalTime(group.lines[0].raw.timestamp) }}
               </span>
               <span
-                class="max-sm:hidden sm:inline-flex sticky left-[100px] bg-background z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
+                class="max-sm:hidden sm:inline-flex sticky left-[6.25rem] bg-background z-10 items-center gap-1.5 font-mono tracking-wide whitespace-nowrap"
                 :title="isUnknownSeverity(group.lines[0].raw.severity) ? t('log.severityUnknownRow') : undefined"
               >
                 <!--
@@ -2663,7 +2687,7 @@ const helpRows = computed(() => [
               <div v-if="group.expanded" class="contents">
                 <template v-for="(line, li) in group.lines.slice(1)" :key="`${group.key}:${li}`">
                   <div
-                    class="grid grid-cols-[88px_1fr] sm:grid-cols-[88px_72px_1fr] gap-x-3 items-baseline pl-7 pr-3 leading-[22px] min-h-[22px] border-l-[3px] border-l-foreground/20 text-foreground relative severity-row"
+                    class="grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline pl-7 pr-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] border-l-foreground/20 text-foreground relative severity-row"
                     v-memo="[line.raw.content, line.raw.severity, line.traceId, truncatedExpanded.has(line.raw.content), wrapMode, locale]"
                   >
                   <button
@@ -2681,7 +2705,7 @@ const helpRows = computed(() => [
                   >
                     {{ fmtLocalTime(line.raw.timestamp) }}
                   </span>
-                  <span class="max-sm:hidden sticky left-[100px] bg-background z-10" />
+                  <span class="max-sm:hidden sticky left-[6.25rem] bg-background z-10" />
                   <div class="flex items-baseline gap-2 min-w-0">
                     <span class="flex-1 min-w-0 font-mono text-foreground" :class="wrapClass" :title="wrapMode === 'nowrap' ? line.raw.content : undefined" v-html="lineHtml(line.raw)" />
                     <button

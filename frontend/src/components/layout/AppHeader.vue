@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import LogoMark from '@/components/common/LogoMark.vue'
 import ClusterCombobox from '@/components/common/ClusterCombobox.vue'
 import NamespaceCombobox from '@/components/common/NamespaceCombobox.vue'
+import OfflineBanner from '@/components/common/OfflineBanner.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -60,6 +61,15 @@ onUnmounted(() => {
     ref="headerEl"
     class="sticky top-0 z-40 border-b bg-background"
   >
+    <!--
+      离线提示条放在 sticky 根节点**里面**。
+      放在 <header> 里（AppHeader 的父元素）时它不 sticky：实测页面滚 29px
+      它就跑到视口上方（top: -29px）—— 而断网时读者可能正在页面中间滚动，
+      他需要的正是「屏幕上这屏有多旧」。
+      放进 sticky 根节点后，ResizeObserver 量到的顶栏高度也会把它算进去，
+      Pod 详情页的 100dvh 减法不用改。
+    -->
+    <OfflineBanner />
     <!--
       ponytail: 移动端顶栏重排。
       原来是一行 flex：hamburger + logo + 集群(180px) + namespace(160px) + 语言切换器。

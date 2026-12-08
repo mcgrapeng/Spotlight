@@ -157,7 +157,7 @@ test.describe('Pod logs — the virtual model matches the DOM', () => {
     await page.waitForTimeout(600)
 
     const report = await log.evaluate((el) => {
-      const ROW = 'div[class*="min-h-[22px]"]'
+      const ROW = 'div[class*="min-h-"]'
       const wrap = el.querySelector('div.relative')!
       const groups = [...wrap.querySelectorAll('[data-gkey]')]
       const allRows = [...wrap.querySelectorAll(ROW)]
@@ -244,7 +244,7 @@ test.describe('Pod logs — the virtual model matches the DOM', () => {
       await page.waitForTimeout(700)
       const end = await log.evaluate((el) => {
         const wrap = el.querySelector('div.relative')!
-        const rows = [...wrap.querySelectorAll('div[class*="min-h-[22px]"]')]
+        const rows = [...wrap.querySelectorAll('div[class*="min-h-"]')]
         const last = rows[rows.length - 1]
         const lb = last?.getBoundingClientRect()
         const eb = el.getBoundingClientRect()
@@ -271,7 +271,7 @@ test.describe('Pod logs — the virtual model matches the DOM', () => {
       await page.waitForTimeout(700)
       const start = await log.evaluate((el) => {
         const wrap = el.querySelector('div.relative')!
-        const rows = [...wrap.querySelectorAll('div[class*="min-h-[22px]"]')]
+        const rows = [...wrap.querySelectorAll('div[class*="min-h-"]')]
         const first = rows[0]
         const fb = first?.getBoundingClientRect()
         const eb = el.getBoundingClientRect()

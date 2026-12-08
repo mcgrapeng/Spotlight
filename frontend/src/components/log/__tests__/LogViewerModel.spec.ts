@@ -69,7 +69,7 @@ describe('LogViewer virtual model', () => {
     ])
     const groups = w.findAll('[role="log"] [data-gkey]')
     expect(groups.length).toBeGreaterThan(0)
-    const rows = w.findAll('[role="log"] div[class*="min-h-[22px]"]')
+    const rows = w.findAll('[role="log"] div[class*="min-h-[1.375rem]"]')
     expect(rows.length).toBeGreaterThan(0)
     for (const row of rows) {
       expect(row.element.closest('[data-gkey]'), 'every row belongs to a measured group').toBeTruthy()
