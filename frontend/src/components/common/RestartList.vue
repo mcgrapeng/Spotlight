@@ -84,9 +84,13 @@ const lead = computed<number | null>(() => {
         <span v-if="namespaceOf(item.pod)" class="shrink-0 text-xs text-muted-foreground">
           {{ namespaceOf(item.pod) }}
         </span>
+        <!--
+          第一名的数字不上琥珀：仪表盘主位已经用琥珀写着同一个数（它取的是
+          同一份数据的最大值）。同一个数、同一个颜色、两个位置，注意力就被
+          平摊了。这里靠字号区分名次，颜色留给主位。
+        -->
         <span
-          class="ml-auto shrink-0 font-mono tabular-nums font-semibold text-xl"
-          :class="restartTextClass(item.restarts)"
+          class="ml-auto shrink-0 font-mono tabular-nums font-semibold text-xl text-foreground"
         >
           {{ formatNumber(item.restarts) }}
         </span>

@@ -20,8 +20,10 @@ defineProps<{
           break-words：Pod 名可能很长。它得能折行，而不是把标题块顶到
           0 宽（flex-1 + min-w-0 允许标题被挤没，那屏幕上就只剩一个
           被截断的字母）。加上标题区的动作本身要放得下 390px。
+          text-balance：折行时把行宽拉平，标题不该留一个孤字在末行
+          （DESIGN.md 的 Do 清单里唯一一条此前完全没落实的）。
         -->
-        <h1 :class="cn('text-2xl font-bold tracking-tight break-words', titleClass)">{{ title }}</h1>
+        <h1 :class="cn('text-2xl font-bold tracking-tight break-words text-balance', titleClass)">{{ title }}</h1>
         <p v-if="subtitle" class="mt-1 text-sm text-muted-foreground break-words">{{ subtitle }}</p>
       </div>
       <div v-if="$slots.actions" class="flex items-center gap-2 shrink-0">

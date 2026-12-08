@@ -157,7 +157,8 @@ describe('PodListView — 状态筛选按判定', () => {
     const w = await mountWithQuery({})
     const options = w.findComponent(AppSelect).props('options') as Array<{ value: string; label: string }>
     expect(options.map((o) => o.value)).toEqual(['all', 'error', 'warning', 'ok'])
-    expect(options.map((o) => o.label)).toEqual(['全部', '坏了', '需要人看一眼', '正常'])
+    // 每个桶带着自己的条数 —— 这是这张表最该有「气味」的控件。
+    expect(options.map((o) => o.label)).toEqual(['全部 · 4', '坏了 · 2', '需要人看一眼 · 1', '正常 · 1'])
   })
 
   it('「坏了」能筛到 phase 还是 Running 的坏 Pod', async () => {

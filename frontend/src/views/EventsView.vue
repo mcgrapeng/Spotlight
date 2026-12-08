@@ -38,14 +38,16 @@ function toggleExpand(name: string) {
 /**
  * 事件能跳到哪里去。
  *
- * Pod 事件跳 Pod 详情页；Node 事件跳节点页（节点页没有单节点详情，
- * 但那是唯一能查到那个节点的地方）。其它种类（Job、Deployment…）
- * 在这个产品里没有对应页面 —— 那就不给它们一个假链接，让读者点进
- * 一个查不到东西的地方。
+ * Pod 事件跳 Pod 详情页；Node 事件跳 Pod 列表并按节点名筛（见下）。其它种类
+ * （Job、Deployment…）在这个产品里没有对应页面 —— 那就不给它们一个假链接，
+ * 让读者点进一个查不到东西的地方。
  */
-function routeFor(kind: string, namespace: string, name: string): { name: string; params?: Record<string, string> } | null {
+function routeFor(kind: string, namespace: string, name: string): { name: string; params?: Record<string, string>; query?: Record<string, string> } | null {
   if (kind === 'Pod') return { name: 'pod-detail', params: { namespace, name } }
-  if (kind === 'Node') return { name: 'nodes' }
+  // 节点事件跳 Pod 列表并按节点名筛：后端的 Pod 搜索覆盖 node 字段
+  // （adapter.py: `q in p.node.lower()`），所以这是一个真链接。
+  // 以前跳的是未筛选的 /nodes —— 点进去看不到是哪个节点出的事。
+  if (kind === 'Node') return { name: 'pods', query: { search: name } }
   return null
 }
 
@@ -55,7 +57,9 @@ const { data: events, loading, error, errorStatus, errorPermission, reload: load
   () => eventsApi.list({
     cluster: cluster.activeCluster,
     namespace: cluster.activeNamespace,
-    limit: 500,
+    // 后端上限是 1000（events.py: le=1000）。要更多得改后端，而状态栏已经
+    // 如实写着「仅显示最近 N 条」—— 先把上限用满。
+    limit: 1000,
   }),
   {
     // cluster/namespace 任一变化就重拉

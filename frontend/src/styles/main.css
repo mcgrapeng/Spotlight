@@ -3,6 +3,18 @@
 @tailwind utilities;
 
 /*
+ * rem 在这个项目里只当 px 用。
+ *
+ * Tailwind 的间距 / 圆角是 rem，而字号档全是固定 px（tailwind.config.js）。
+ * root 字号一旦不是 16px（用户在浏览器里把默认字号调大），间距和圆角会涨
+ * 而文字不动 —— 比例反转，12px 的日志正文配 20px 的外壳留白。钉住 root，
+ * 两套单位永远一致；浏览器缩放（Ctrl +/-）照旧整体缩放，动效和布局都不受影响。
+ */
+html {
+  font-size: 16px;
+}
+
+/*
  * 自托管字体：Geist + Geist Mono（可变字重，woff2，SIL OFL 1.1）。
  *
  * 换掉 Inter / JetBrains Mono 是这次视觉重设计的一部分：Inter 是「每个 AI
@@ -253,7 +265,6 @@
   }
   html {
     @apply bg-background text-foreground;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     /* ponytail: 自托管的 Geist / Geist Mono 只有 latin，中文全部
        回落到 PingFang SC。PingFang 没有真正的 600 字重，浏览器会用合成粗体
        顶替，于是中文标题比同级的英文标题看着更重。关掉合成，让两边的字重
@@ -264,6 +275,24 @@
     @apply bg-background text-foreground antialiased;
     font-family: 'Geist', -apple-system, BlinkMacSystemFont,
                  'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  }
+  /* 中文标题不吃负字距。
+     tracking-tight 是给 Geist 的拉丁字母的，而 Geist 没有 CJK —— 负字距落到
+     PingFang SC 上，中文标题会挤在一起。<html lang> 由 router/index.ts 跟着
+     界面语言写，所以这里能按语言分开。 */
+  /* 高对比模式（forced-colors）下系统会覆盖 background-color / border-color，
+     于是严重度格子、左缘的轨、灯光行和「下一个」光标一起消失 —— 整个严重度
+     编码只剩文字。这几样关掉 forced-color 调整，让它们在自己的颜色里继续读得
+     出来；文字照旧跟随系统色。`.severity-row` 是日志行（轨在它的 border-l 上）。 */
+  @media (forced-colors: active) {
+    .acuity-cell,
+    .next-cursor,
+    .lamp-tick,
+    .lamp-edge,
+    .lamp-row,
+    .severity-row {
+      forced-color-adjust: none;
+    }
   }
 }
 
@@ -348,6 +377,20 @@
     box-shadow: none;
   }
 
+  /* 同一件事在亮色下还有两处失效：--lamp 是 88% 亮度的淡桃色，
+     - 行的底色叠在近白上只有 1.15:1（等于没有这一行）；
+     - 3px 的光标条在白底上同样看不见。
+     亮色下都换成 warning：底色用淡琥珀，光标用实心深琥珀。 */
+  :root:not(.dark) .lamp-row {
+    background-color: hsl(var(--warning) / 0.12);
+  }
+
+  :root:not(.dark) .next-cursor,
+  :root:not(.dark) .lamp-tick {
+    background-color: hsl(var(--warning));
+    box-shadow: none;
+  }
+
   /* ponytail: 浮层的 enter/exit 动画此前落在 CSS initial 的 `ease` 上。
      tailwindcss-animate 的 .animate-in / .animate-out 只设了 animation-name
      和 animation-duration，timing function 没设 —— 于是这个产品里最大的
@@ -364,9 +407,20 @@
 }
 
 /* Reduced motion */
+/*
+ * 减少动态效果。
+ *
+ * `animation-iteration-count: 1` 是新加的：只压 duration 而不压迭代次数的话，
+ * 无限动画（animate-spin / animate-pulse）会变成 0.01ms 一圈的空转 —— 画面
+ * 不动，CPU 照转。
+ *
+ * `transition-duration` 照旧全压。实测它把按钮的 duration 变成 1e-05s，但
+ * 终态照常生效（颜色还是变），只是不再渐变 —— 减少动态效果要的正是这个。
+ */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

@@ -102,11 +102,38 @@ const statusFilterLabel = computed(
   () => statusOptions.value.find((o) => o.value === statusFilter.value)?.label ?? statusFilter.value,
 )
 
+/**
+ * 每个桶里有多少个。
+ *
+ * 状态下拉是这张表最该有「气味」的控件 —— 读者靠它决定要不要点进去。
+ * 以前四个桶全是空的，而旁边「只看待处理」却带着数字，同一块面板两种反馈。
+ */
+const statusSelectOptions = computed(() =>
+  statusOptions.value.map((o) => ({
+    ...o,
+    label: `${o.label} · ${
+      o.value === 'all'
+        ? data.value.items.length
+        : data.value.items.filter((p) => podMatchesFilter(p, o.value)).length
+    }`,
+  })),
+)
+
 const subtitle = computed(() => {
   if (permissionDenied.value) return t('pods.subtitleDenied')
   const ns = cluster.activeNamespace === '_all'
     ? t('namespace.all')
     : cluster.activeNamespace
+  // 筛过之后头写服务端总数、表里只有几行，读者只能滚到分页条才看到真数。
+  // 「筛后 N / 共 M」把两个数并排说出来。
+  const shown = visiblePods.value.length
+  if (shown !== data.value.items.length) {
+    return t('pods.subtitleFiltered', {
+      shown: shown.toLocaleString(),
+      total: data.value.total.toLocaleString(),
+      namespace: ns,
+    })
+  }
   return t('pods.subtitle', { count: data.value.total.toLocaleString(), namespace: ns })
 })
 
@@ -356,7 +383,7 @@ const emptyDescription = computed(() => {
       <div class="w-44">
         <AppSelect
           v-model="statusFilter"
-          :options="statusOptions"
+          :options="statusSelectOptions"
           :aria-label="t('pods.filterByStatus')"
           class="w-full"
         />
@@ -399,14 +426,38 @@ const emptyDescription = computed(() => {
       </div>
     </div>
 
-    <div v-if="search" class="flex items-center gap-2 -mt-2 mb-2">
+    <!--
+      当前生效的过滤条件。以前只有搜索词会出现在这里，状态筛选和「只看待
+      处理」开了之后屏幕上没有任何东西说明「你正在看的是筛过的」—— 而表里
+      的行数已经变少了。
+    -->
+    <div v-if="filtered" class="flex items-center gap-2 flex-wrap -mt-2 mb-2">
       <span class="text-xs text-muted-foreground">{{ t('pods.filteringLabel') }}</span>
       <button
+        v-if="search"
         type="button"
         class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-accent text-accent-foreground text-xs font-mono hover:bg-accent/80"
         @click="search = ''"
       >
         <span>"{{ search }}"</span>
+        <X :size="12" :stroke-width="2.5" />
+      </button>
+      <button
+        v-if="statusFilter !== 'all'"
+        type="button"
+        class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-accent text-accent-foreground text-xs hover:bg-accent/80"
+        @click="statusFilter = 'all'"
+      >
+        <span>{{ statusFilterLabel }}</span>
+        <X :size="12" :stroke-width="2.5" />
+      </button>
+      <button
+        v-if="attentionOnly"
+        type="button"
+        class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-accent text-accent-foreground text-xs hover:bg-accent/80"
+        @click="attentionOnly = false"
+      >
+        <span>{{ t('pods.attentionOnly') }}</span>
         <X :size="12" :stroke-width="2.5" />
       </button>
       <span class="text-xs text-muted-foreground">{{ t('pods.resultCount', { count: visiblePods.length }) }}</span>
@@ -484,14 +535,14 @@ const emptyDescription = computed(() => {
               <th scope="col" class="text-left font-medium w-[110px] whitespace-nowrap" :class="densityClass.head" :aria-sort="ariaSortFor('containers')">
                 <SortableHeader :label="t('pods.colContainers')" :active="sortKey === 'containers'" :dir="sortDir" @toggle="toggle('containers')" />
               </th>
-              <th scope="col" class="text-left font-medium w-[100px] whitespace-nowrap" :class="densityClass.head" :aria-sort="ariaSortFor('restarts')">
-                <SortableHeader :label="t('pods.colRestarts')" :active="sortKey === 'restarts'" :dir="sortDir" @toggle="toggle('restarts')" />
+              <th scope="col" class="text-right font-medium w-[100px] whitespace-nowrap" :class="densityClass.head" :aria-sort="ariaSortFor('restarts')">
+                <SortableHeader align="right" :label="t('pods.colRestarts')" :active="sortKey === 'restarts'" :dir="sortDir" @toggle="toggle('restarts')" />
               </th>
               <th scope="col" class="text-left font-medium w-[140px] hidden lg:table-cell" :class="densityClass.head" :aria-sort="ariaSortFor('node')">
                 <SortableHeader :label="t('pods.colNode')" :active="sortKey === 'node'" :dir="sortDir" @toggle="toggle('node')" />
               </th>
-              <th scope="col" class="text-left font-medium w-[100px] whitespace-nowrap" :class="densityClass.head" :aria-sort="ariaSortFor('age')">
-                <SortableHeader :label="t('pods.colAge')" :active="sortKey === 'age'" :dir="sortDir" @toggle="toggle('age')" />
+              <th scope="col" class="text-right font-medium w-[100px] whitespace-nowrap" :class="densityClass.head" :aria-sort="ariaSortFor('age')">
+                <SortableHeader align="right" :label="t('pods.colAge')" :active="sortKey === 'age'" :dir="sortDir" @toggle="toggle('age')" />
               </th>
             </tr>
           </thead>
@@ -595,10 +646,10 @@ const emptyDescription = computed(() => {
                   )">{{ readyOf(row) }}/{{ row.containers.length }}</span>
                 </div>
               </td>
-              <td :class="densityClass.cell">
+              <td class="text-right" :class="densityClass.cell">
                 <div
                   v-if="row.restart_count > 0"
-                  class="flex items-center gap-1 tabular-nums text-sm"
+                  class="flex items-center justify-end gap-1 tabular-nums text-sm"
                   :aria-label="t('pods.restartsCount', { count: row.restart_count })"
                 >
                   <AlertTriangle
@@ -623,7 +674,7 @@ const emptyDescription = computed(() => {
                 >{{ nodeShort(row) }}</span>
                 <span v-else class="text-muted-foreground">—</span>
               </td>
-              <td class=" tabular-nums text-xs text-muted-foreground whitespace-nowrap" :class="densityClass.cell">{{ row.age ?? '—' }}</td>
+              <td class=" text-right tabular-nums text-xs text-muted-foreground whitespace-nowrap" :class="densityClass.cell">{{ row.age ?? '—' }}</td>
             </tr>
             <tr v-if="loading && data.items.length === 0">
               <td colspan="7" class="px-4 py-2">

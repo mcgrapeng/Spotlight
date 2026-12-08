@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Menu } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { cn } from '@/lib/utils'
 import LogoMark from '@/components/common/LogoMark.vue'
 import ClusterCombobox from '@/components/common/ClusterCombobox.vue'
 import NamespaceCombobox from '@/components/common/NamespaceCombobox.vue'
 
 const { t } = useI18n()
+const route = useRoute()
+
+/**
+ * Pod 详情页的命名空间由地址决定，改顶栏这个全局选择器这页不会变 ——
+ * 一个看着能用、点了没反应的控件。锁住并说清原因。
+ */
+const namespaceLocked = computed(() => route.name === 'pod-detail')
 
 defineEmits<{
   'open-mobile-menu': []
@@ -104,7 +112,11 @@ onUnmounted(() => {
       <div class="col-start-1 col-end-3 row-start-2 flex items-center md:contents">
         <div class="flex items-center flex-1 min-w-0 md:flex-none">
           <ClusterCombobox class="min-w-0 flex-1 md:flex-none rounded-l-md rounded-r-none border-r-0" />
-          <NamespaceCombobox class="min-w-0 flex-1 md:flex-none rounded-r-md rounded-l-none" />
+          <NamespaceCombobox
+            class="min-w-0 flex-1 md:flex-none rounded-r-md rounded-l-none"
+            :disabled="namespaceLocked"
+            :disabled-reason="t('namespace.lockedOnDetail')"
+          />
         </div>
       </div>
     </div>

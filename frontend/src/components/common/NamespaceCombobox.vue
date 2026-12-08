@@ -11,10 +11,15 @@ const { t } = useI18n()
 const cluster = useClusterStore()
 
 // ponytail: 见 ClusterCombobox —— 调用方控制宽度。
-const props = defineProps<{ class?: string }>()
+const props = defineProps<{
+  class?: string
+  /** 调用方知道这一页不跟全局命名空间走时，把它锁住并给出理由。 */
+  disabled?: boolean
+  disabledReason?: string
+}>()
 
 const value = computed(() => cluster.activeNamespace)
-const disabled = computed(() => cluster.namespaces.length === 0)
+const disabled = computed(() => props.disabled || cluster.namespaces.length === 0)
 
 const label = computed(() => {
   if (value.value === '_all') return t('namespace.all')
@@ -43,6 +48,7 @@ function selectNamespace(name: string) {
     :options="options"
     :placeholder="label"
     :disabled="disabled"
+    :title="disabled ? props.disabledReason : undefined"
     :aria-label="t('namespace.select')"
     :search-placeholder="t('namespace.search')"
     :empty-text="t('namespace.empty')"

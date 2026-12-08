@@ -209,14 +209,19 @@ function podOverCount(n: NodeOut): number {
         )"
       >
         <CardContent class="p-5 space-y-4">
-          <!-- Attention banner: 节点的核心告警，远高于其他视觉噪音 -->
+          <!--
+            Attention banner: 节点的核心告警，远高于其他视觉噪音。
+            底色用 token（error-bg / warning-bg），不用 bg-error/10 那种 alpha：
+            亮色下 10% 的红底把 #D32222 压到 4.45:1 —— 差 0.05 不到 AA，而
+            这条告警条以前从来没进过 axe（节点路由返回的是空数组）。
+          -->
           <div
             v-if="nodeIssue(d)"
             :class="cn(
               'flex items-center gap-2 -mx-5 -mt-5 px-5 py-2 text-xs font-medium border-b',
               nodeIssue(d)!.kind === 'critical'
-                ? 'bg-error/10 text-error border-error/30'
-                : 'bg-warning/10 text-warning border-warning/30',
+                ? 'bg-error-bg text-error border-error/30'
+                : 'bg-warning-bg text-warning border-warning/30',
             )"
           >
             <AlertCircle
@@ -234,7 +239,7 @@ function podOverCount(n: NodeOut): number {
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-2 min-w-0">
               <Server :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
-              <h2 class="text-base font-semibold font-mono truncate">{{ d.node.name }}</h2>
+              <h2 class="text-base font-semibold font-mono truncate" :title="d.node.name">{{ d.node.name }}</h2>
             </div>
             <StatusChip
               :tone="d.node.status === 'Ready' ? 'success' : 'error'"
@@ -252,7 +257,7 @@ function podOverCount(n: NodeOut): number {
             之后一行放得下，名字也少截断几个字符。仍保留 flex-wrap：更窄的
             卡上整段换行，不劈词。
           -->
-          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 min-h-[2.25rem] text-xs text-muted-foreground">
             <span v-if="d.node.roles.length" class="font-mono whitespace-nowrap">{{ d.node.roles.join(', ') }}</span>
             <span v-if="d.node.roles.length" class="opacity-30">·</span>
             <!-- 后端给的就是 kubelet 的原样字符串（v1.29.9），模板不再加 v。 -->
