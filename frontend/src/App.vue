@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Toaster } from '@/components/ui/sonner'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -21,6 +21,10 @@ const isBareRoute = computed(() => route.name === 'login')
 // 因为「看着日志做分析」是这一页的核心动作，不是弹层。
 const isDockedAi = computed(() => route.name === 'pod-detail')
 
+// 抽屉里的「搜索 / 跳转」。命令面板渲染在 AppLayout 之外，所以它的 ref 在
+// 这里 —— 触屏上没有 ⌘K，这是那个能力在手机上唯一的入口。
+const palette = ref<InstanceType<typeof CommandPalette> | null>(null)
+
 onMounted(async () => {
   // restore() now runs in the store body, so a consumer reading activeCluster
   // during its own setup already sees the restored value.
@@ -31,13 +35,13 @@ onMounted(async () => {
 
 <template>
   <router-view v-if="isBareRoute" />
-  <AppLayout v-else>
+  <AppLayout v-else @open-palette="palette?.open()">
     <router-view v-slot="{ Component }">
       <component :is="Component" />
     </router-view>
   </AppLayout>
 
-  <CommandPalette v-if="!isBareRoute" />
+  <CommandPalette v-if="!isBareRoute" ref="palette" />
   <AIPanel v-if="!isBareRoute" :inline="isDockedAi" />
 
   <Toaster position="bottom-right" :theme="theme" />

@@ -512,6 +512,25 @@ test.describe('全功能走查（真实集群）', () => {
     await expect(page.locator('table').first()).toBeHidden()
   })
 
+  test('移动端日志默认折行，不把正文切在屏幕外', async ({ page, request }) => {
+    // 实测过 390px 上默认 nowrap 的样子：scrollWidth 2715 / clientWidth 374，
+    // 横向溢出 2341px，而没有任何提示 —— 被切掉的往往就是错误信息的后半句。
+    const p = await podWithLogs(page, request)
+    test.skip(!p, '候选 Pod 都没有日志输出')
+    await page.setViewportSize({ width: 390, height: 844 })
+    // 读者没显式选过换行模式：默认值应该已经是折行。
+    await page.evaluate(() => localStorage.removeItem('spotlight:log-wrap'))
+    await page.reload()
+    await page.waitForTimeout(1500)
+    const m = await page.evaluate(() => {
+      const el = document.getElementById('spotlight-log-scroll')
+      return el ? { sw: el.scrollWidth, cw: el.clientWidth } : null
+    })
+    test.skip(!m, '日志面板没挂载')
+    expect(m!.sw - m!.cw, '移动端日志横向溢出了').toBeLessThanOrEqual(2)
+    await page.setViewportSize({ width: 1280, height: 800 })
+  })
+
   // ---------- 第二轮补上的功能点 ----------
   test('集群下拉列出 API 给的每一个集群', async ({ page, request }) => {
     const clusters = await (await request.get('/api/v1/clusters')).json() as any[]
@@ -721,6 +740,36 @@ test.describe('全功能走查（真实集群）', () => {
     await page.keyboard.press('d')
     await page.waitForTimeout(600)
     expect(page.url(), '日志区把 g d 让给了全局跳转').toBe(url)
+  })
+
+  test('焦点不在日志区时，g d 照旧是全局跳转', async ({ page, request }) => {
+    // 上面那条的另一半。claim 以前跟着「面板挂载」走，于是在 Pod 详情页上
+    // 焦点在「返回 Pod 列表」（面板外）时按 g p 也没反应，而界面没说为什么。
+    // claim 现在跟焦点走：面板外的焦点，全局导航照旧能用。
+    const p = await podWithLogs(page, request)
+    test.skip(!p, '候选 Pod 都没有日志输出')
+    const url = page.url()
+    await page.locator('button[aria-label="返回 Pod 列表"]').focus()
+    await page.waitForTimeout(200)
+    await page.keyboard.press('g')
+    await page.keyboard.press('d')
+    await page.waitForTimeout(800)
+    expect(page.url(), '面板外的焦点没能用全局导航').not.toBe(url)
+    expect(page.url()).toContain('/dashboard')
+  })
+
+  test('焦点不在日志区时，面板的单字母键不会误触', async ({ page, request }) => {
+    // 面板的键没有修饰符。读者在页头按 `p` 时不该把日志流暂停掉 —— 那是他
+    // 不知道的情况下改了一个状态。
+    const p = await podWithLogs(page, request)
+    test.skip(!p, '候选 Pod 都没有日志输出')
+    await page.locator('button[aria-label="返回 Pod 列表"]').focus()
+    await page.waitForTimeout(200)
+    const before = await page.locator('[role="log"]').locator('..').locator('..').innerText()
+    await page.keyboard.press('p')
+    await page.waitForTimeout(500)
+    const after = await page.locator('[role="log"]').locator('..').locator('..').innerText()
+    expect(after, '面板外的 p 暂停了日志流').toBe(before)
   })
 
   test('容器状态点的说明里带着容器名与状态', async ({ page, request }) => {

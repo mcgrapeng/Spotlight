@@ -3,6 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <!--
+      字体 preload。
+
+      两个 woff2 都是 `font-display: swap`（main.css），不 preload 时它们要等
+      CSS 下载完、被用到时才请求 —— 实测在 286ms / 450ms 才发起。swap 意味着
+      那一帧先画回退字体再换回来：首屏文字重排一次，而日志面板的
+      ResizeObserver 会因此触发 scheduleSettle，把滚动位置校正一次，读者看到
+      的是「打开面板的瞬间内容跳一下」。
+
+      preload 把请求提前到 HTML 解析期，与 CSS 下载并行。`crossorigin` 是必须的
+      —— 字体请求走 CORS 模式，漏掉这个属性会让浏览器把 preload 的响应当成
+      另一份资源，preload 失效并打一条控制台警告。
+
+      只 preload 正文用的 Geist：Geist Mono 是日志/等宽列用的，Pod 列表页首屏
+      用不到它，preload 两份会挤占首屏带宽。
+    -->
+    <link
+      rel="preload"
+      href="/fonts/geist-variable.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Spotlight · 集群驾驶舱</title>
   </head>

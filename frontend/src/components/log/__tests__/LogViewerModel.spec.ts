@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import LogViewer from '../LogViewer.vue'
 import type { LogLineOut } from '@/api/types'
 import { getI18n } from '@/i18n'
+import { STORAGE_KEYS } from '@/storage-keys'
 
 // The panel virtualizes its rows with a spacer above and below the rendered
 // window, and the model that sizes those spacers is only correct if it can
@@ -128,7 +129,7 @@ describe('LogViewer virtual model', () => {
     first.unmount()
 
     sessionStorage.setItem(
-      'k8s-log-scroll:ns:pod',
+      STORAGE_KEYS.sessionLogScroll('', 'ns', 'pod'),
       JSON.stringify({ key: target, offset: 0 }),
     )
     const w = mountViewer([line('a'), line('b'), line('c'), line('d'), line('e')], {
@@ -140,6 +141,46 @@ describe('LogViewer virtual model', () => {
     // The second group sits one row down, and a row the model has not
     // measured is estimated at the line height.
     expect(el.scrollTop).toBe(22)
-    sessionStorage.removeItem('k8s-log-scroll:ns:pod')
+    sessionStorage.removeItem(STORAGE_KEYS.sessionLogScroll('', 'ns', 'pod'))
+  })
+
+  it('keeps two clusters reading positions apart', async () => {
+    // `default/nginx` exists in nearly every cluster. Without the cluster in
+    // the key, reading position 200 in cluster A lands on an unrelated line
+    // in cluster B.
+    const first = mountViewer([line('a'), line('b'), line('c'), line('d'), line('e')], {
+      cluster: 'cluster-a',
+    })
+    const keys = first
+      .findAll('[role="log"] [data-gkey]')
+      .map((g) => g.attributes('data-gkey')!)
+    const target = keys[1]
+    first.unmount()
+
+    sessionStorage.setItem(
+      STORAGE_KEYS.sessionLogScroll('cluster-a', 'ns', 'pod'),
+      JSON.stringify({ key: target, offset: 0 }),
+    )
+    // Same namespace + pod, different cluster: nothing to restore.
+    const w = mountViewer([line('a'), line('b'), line('c'), line('d'), line('e')], {
+      autoFollow: false,
+      cluster: 'cluster-b',
+    })
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    const el = w.element.querySelector('[role="log"]') as HTMLElement
+    expect(el.scrollTop).toBe(0)
+
+    // And the same cluster does restore.
+    const same = mountViewer([line('a'), line('b'), line('c'), line('d'), line('e')], {
+      autoFollow: false,
+      cluster: 'cluster-a',
+    })
+    await same.vm.$nextTick()
+    await same.vm.$nextTick()
+    const el2 = same.element.querySelector('[role="log"]') as HTMLElement
+    expect(el2.scrollTop).toBe(22)
+
+    sessionStorage.removeItem(STORAGE_KEYS.sessionLogScroll('cluster-a', 'ns', 'pod'))
   })
 })

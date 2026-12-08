@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  LayoutDashboard, Box, Server, Activity, Star, Settings, Bot,
+  LayoutDashboard, Box, Server, Activity, Star, Settings, Bot, Search,
 } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { eventsApi } from '@/api/endpoints'
@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   navigate: []
+  /** 打开命令面板。App 拥有那个 ref（CommandPalette 在 App.vue 里），这里只是请求。 */
+  'open-palette': []
 }>()
 
 const { t } = useI18n()
@@ -45,6 +47,17 @@ let badgeTimer: ReturnType<typeof setInterval> | null = null
 function openAsk() {
   emit('navigate')   // 手机上先收起抽屉，别让两个 sheet 叠在一起
   void nextTick(() => ai.openAsk())
+}
+
+/**
+ * 打开命令面板 —— 和「问 AI」同一种形状：先收起抽屉，再开。
+ *
+ * 两个 sheet 叠在一起是真正的问题（遮罩叠两层，Esc 要按两次），而抽屉
+ * 收起本身是个 transition，nextTick 让它先开始。
+ */
+function openPalette() {
+  emit('navigate')
+  void nextTick(() => emit('open-palette'))
 }
 
 // ponytail: badge namespace 跟随顶部 combobox，与 Events 页面对齐。
@@ -157,7 +170,7 @@ const isActive = (path: string) =>
       <button
         type="button"
         :class="cn(
-          'mb-2 flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors ease-app dur-fast',
+          'mb-2 flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ease-app dur-fast',
           'bg-sidebar-accent/40 hover:bg-sidebar-accent text-sidebar-foreground',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           props.collapsed ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0' : 'px-2.5 h-8',
@@ -168,9 +181,30 @@ const isActive = (path: string) =>
         <Bot :size="props.collapsed ? 18 : 16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
         <span :class="cn('flex-1 truncate text-left', props.collapsed && 'hidden group-hover:inline')">{{ t('nav.askAi') }}</span>
         <kbd
-          :class="cn('font-mono text-[11px] text-muted-foreground', props.collapsed && 'hidden group-hover:inline')"
+          :class="cn('font-mono text-xs text-muted-foreground', props.collapsed && 'hidden group-hover:inline')"
           aria-hidden="true"
         >⌘J</kbd>
+      </button>
+
+      <!--
+        搜索 / 跳转 —— 只在抽屉里（触屏）。
+
+        ⌘K 是键盘和弦，触屏上没有这个键，而资源搜索（打 Pod 名直接跳详情）
+        是这个产品最快的导航路径。之前抽屉 13 项里没有任何搜索入口，那个
+        能力在手机上是结构性不可达的。
+
+        不在轨态渲染：桌面上 ⌘K 够用，轨里多一个 40px 的图标只是占位，而轨
+        里「该省位置」是它存在的理由。
+      -->
+      <button
+        v-if="!props.collapsed"
+        type="button"
+        class="mb-2 flex items-center gap-2.5 rounded-lg px-2.5 h-8 text-sm transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 text-muted-foreground hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        :aria-label="t('nav.search')"
+        @click="openPalette"
+      >
+        <Search :size="16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
+        <span class="flex-1 truncate text-left">{{ t('nav.search') }}</span>
       </button>
 
       <router-link
@@ -178,7 +212,7 @@ const isActive = (path: string) =>
         :key="item.path"
         :to="{ path: item.path, query: item.query }"
         :class="cn(
-          'relative flex items-center gap-2.5 rounded-lg text-[13px] transition-colors ease-app dur-fast',
+          'relative flex items-center gap-2.5 rounded-lg text-sm transition-colors ease-app dur-fast',
           'hover:bg-sidebar-accent/60',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           // ponytail: 当前项是一枚填充药丸 + 左缘一道灯。
@@ -214,7 +248,7 @@ const isActive = (path: string) =>
         <span
           v-if="item.badge"
           :class="cn(
-            'ml-auto inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-sm bg-warning/15 text-warning text-[11px] font-mono tabular-nums',
+            'ml-auto inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-sm bg-warning/15 text-warning text-xs font-mono tabular-nums',
             props.collapsed && 'hidden group-hover:inline-flex',
           )"
           :title="t('nav.warningBadgeHint')"
@@ -239,7 +273,7 @@ const isActive = (path: string) =>
       <router-link
         to="/settings"
         :class="cn(
-          'relative flex items-center gap-2.5 rounded-lg text-[13px] transition-colors ease-app dur-fast',
+          'relative flex items-center gap-2.5 rounded-lg text-sm transition-colors ease-app dur-fast',
           'hover:bg-sidebar-accent/60',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           isActive('/settings')

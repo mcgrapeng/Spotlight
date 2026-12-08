@@ -17,6 +17,8 @@ const { t } = useI18n()
 
 const emit = defineEmits<{
   close: []
+  /** 抽屉里的「搜索 / 跳转」—— 收起抽屉后请 App 打开命令面板。 */
+  'open-palette': []
 }>()
 
 function onOpenChange(open: boolean) {
@@ -34,7 +36,11 @@ function onOpenChange(open: boolean) {
         <SheetTitle>{{ t('nav.drawerTitle') }}</SheetTitle>
         <SheetDescription>{{ t('nav.main') }}</SheetDescription>
       </SheetHeader>
-      <AppSidebar :collapsed="false" @navigate="emit('close')" />
+      <AppSidebar
+        :collapsed="false"
+        @navigate="emit('close')"
+        @open-palette="emit('open-palette')"
+      />
     </SheetContent>
   </Sheet>
 </template>

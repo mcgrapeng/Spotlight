@@ -63,7 +63,19 @@ export function useLogKeyboardShortcuts(
     if (!el) return true // 没有传根元素：退回旧行为（挂载即 claim）
     const active = document.activeElement
     if (!active || active === document.body || active === document.documentElement) return true
-    return el.contains(active)
+    if (el.contains(active)) return true
+    // 焦点在**包含本面板的那个 tabpanel** 上 → 算面板内。
+    //
+    // 实测：点日志区（`[role="log"]`）后 activeElement 是 reka-ui 的
+    // TabsContent 包装层（`role="tabpanel" tabindex="0"`），而 LogViewer 是它的
+    // **子元素** —— 严格 contains() 判成「面板外」，于是读者明明点进了日志区，
+    // `e` / `f` / `g` 却全部失效（两个 e2e 因此挂）。
+    //
+    // 只认 role="tabpanel" 这一个条件，不能放宽成「tabindex < 0」：换页后
+    // AppLayout 会把焦点放在 `main#main-content`（tabindex="-1"）上，那正是
+    // 「读者还没碰面板」的时刻，放宽了 `g p` 又会死。
+    const panel = active.closest?.('[role="tabpanel"]')
+    return !!panel && panel.contains(el)
   }
 
   function onKey(e: KeyboardEvent) {
