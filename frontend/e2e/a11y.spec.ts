@@ -31,6 +31,23 @@ const pages = [
   { path: '/pods/default/webapp-001', name: 'Pod 详情' },
 ] as const
 
+/**
+ * 节点卡从来没被 axe 扫过：这条路由以前返回 `[]`，页面渲染的是空态。
+ *
+ * 节点卡是全站最重的一类卡（Ready 胶囊、text-3xl 大数字、进度条），而它
+ * 恰好从来没进过门禁。给两条真数据：一条 Ready、一条 NotReady（带告警条）。
+ */
+const NODES = [
+  { name: 'control-plane-01', status: 'Ready', roles: ['control-plane'],
+    os_image: 'Ubuntu 22.04', kubelet_version: 'v1.29.9',
+    cpu_capacity: '8', memory_capacity: '32Gi', cpu_allocatable: '7.5',
+    memory_allocatable: '30Gi', pod_count: 84, allocatable_pods: 110, age: '153d' },
+  { name: 'worker-02', status: 'NotReady', roles: ['worker'],
+    os_image: 'Ubuntu 22.04', kubelet_version: 'v1.29.9',
+    cpu_capacity: '16', memory_capacity: '64Gi', cpu_allocatable: '15.5',
+    memory_allocatable: '62Gi', pod_count: 111, allocatable_pods: 110, age: '96d' },
+]
+
 for (const p of pages) {
   // Two passes per page: light and dark. The dark theme is a second set of
   // token values (main.css `.dark`), so a colour that clears AA on white can
@@ -39,7 +56,11 @@ for (const p of pages) {
   test(`a11y: ${p.name} (${p.path}) [${scheme}] has no critical/serious axe violations`, async ({ page }) => {
     await installApiMocks(page)
     await page.route('**/api/v1/nodes**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(NODES),
+      }),
     )
 
     // Theme mode defaults to 'system', so emulating the OS preference is

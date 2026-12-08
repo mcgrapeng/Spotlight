@@ -30,7 +30,11 @@ export interface LogShortcutHandlers {
  * The region claims the keyboard while it lives (see `keyboardRegionClaimed`),
  * so the global `g <letter>` navigation does not fire underneath it.
  */
-export function useLogKeyboardShortcuts(handlers: LogShortcutHandlers) {
+export function useLogKeyboardShortcuts(
+  handlers: LogShortcutHandlers,
+  /** 面板根元素：焦点在它里面才算「读者在面板里」。 */
+  panelEl?: () => HTMLElement | null,
+) {
   const isTyping = (e: KeyboardEvent): boolean => {
     const t = e.target as HTMLElement | null
     if (!t) return false
@@ -40,7 +44,33 @@ export function useLogKeyboardShortcuts(handlers: LogShortcutHandlers) {
     return false
   }
 
+  /**
+   * 焦点是不是在面板里。
+   *
+   * 实测：LogViewer 一挂载就 claim，而 claim 是全局布尔 —— 于是 Pod 详情页
+   * 上焦点在「返回 Pod 列表」（日志面板**外**）时按 `g p` 也没反应，而同一
+   * 个组合在 /nodes 上生效。读者被留在原地，且界面没说为什么。
+   *
+   * 改成按焦点判定后：
+   *   - 焦点在面板内（搜索框、日志行、折叠行、分布条）→ claim，`g` 是
+   *     「跳下一个错误」；
+   *   - 焦点在面板外（返回按钮、页签、页面顶栏）→ 不 claim，`g p` 照旧导航；
+   *   - 焦点在 body（什么都没聚焦，读者刚点完日志行）→ 算面板内。面板的
+   *     快捷键就是为「看着日志」设计的，点完日志行就该能用。
+   */
+  function focusIsInsidePanel(): boolean {
+    const el = panelEl?.()
+    if (!el) return true // 没有传根元素：退回旧行为（挂载即 claim）
+    const active = document.activeElement
+    if (!active || active === document.body || active === document.documentElement) return true
+    return el.contains(active)
+  }
+
   function onKey(e: KeyboardEvent) {
+    // 先同步 claim：全局 registry 在它自己的 keydown 里读这个值，而这个
+    // capture 监听器先于它跑。放在最前面 —— isTyping 会提前 return，而那时
+    // 也必须先更新（焦点在搜索框里就是「在面板内」）。
+    syncClaim()
     if (isTyping(e)) {
       // Escape inside the search box: clear and blur, leave to handler.
       if (e.key === 'Escape') handlers.focusSearch?.()
@@ -48,6 +78,16 @@ export function useLogKeyboardShortcuts(handlers: LogShortcutHandlers) {
     }
     // Mod-key combos are reserved (Cmd+F / Cmd+C copy etc. — let browser handle).
     if (e.metaKey || e.ctrlKey || e.altKey) return
+
+    // 焦点在面板外时，面板自己的单字母键也不该生效。面板的键没有修饰符，
+    // 而读者在页头按 `p` 想的是别的事 —— 不拦的话会在他不知道的情况下
+    // 暂停日志流。
+    if (!focusIsInsidePanel()) return
+
+    // 长按会重复触发。p/e/c/?/g/G 是「按一次做一件事」：按住不放会连发
+    // （清空日志连发两次、帮助面板闪一下）。j/k 是 vim 式的逐行移动，
+    // 重复正是想要的。
+    if (e.repeat && e.key !== 'j' && e.key !== 'k') return
 
     switch (e.key) {
       case 'f':
@@ -90,17 +130,32 @@ export function useLogKeyboardShortcuts(handlers: LogShortcutHandlers) {
     }
   }
 
+  /**
+   * Claim 跟着焦点走，而不是跟着挂载走。
+   *
+   * 全局 registry 是在它自己的 keydown 里读 `keyboardRegionClaimed` 的，所以
+   * 在这里、每一个 keydown 里现场算一次最准 —— 不用 focusin/focusout 去维护
+   * 一个可能过期的镜像。
+   *
+   * 两个 registry 都监听 document：全局那个先注册（AppLayout 早于 LogViewer
+   * 挂载），所以它先跑。顺序反了的话这里会写成同步写入——那反而会在焦点
+   * 已离开面板时把 claim 留给上一次。保持「全局先跑 + 现场算」这个形状。
+   */
+  function syncClaim(): void {
+    keyboardRegionClaimed.value = focusIsInsidePanel()
+  }
+
   // Claim the keyboard for the region. The global registry binds `g` as
   // a navigation prefix; inside the log viewer `g` means "jump to the
   // next error", and `g p` ("go to pods") would yank the reader off the
   // pod they are debugging.
   onMounted(() => {
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true) // capture：先于全局 registry
     keyboardRegionClaimed.value = true
   })
 
   onBeforeUnmount(() => {
-    document.removeEventListener('keydown', onKey)
+    document.removeEventListener('keydown', onKey, true)
     keyboardRegionClaimed.value = false
   })
 }

@@ -13,6 +13,12 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const ai = useAiStore()
+
+// 抽屉里的「搜索 / 跳转」→ 往上一级交给 App：命令面板的 ref 在 App 手里
+// （CommandPalette 渲染在 AppLayout 之外），这里只是转发。
+const emit = defineEmits<{
+  'open-palette': []
+}>()
 // ponytail: key on path (not fullPath) — query changes (e.g. ?search=foo → ?search=bar)
 // would force a full RouterView remount, destroying Pinia-less state and
 // re-fetching everything. Path-only key preserves child state across
@@ -89,7 +95,7 @@ useKeyboardShortcuts(() => [
         <nav
           id="sidebar-nav"
           tabindex="-1"
-          class="group absolute inset-y-0 left-0 z-30 w-[52px] overflow-hidden bg-sidebar transition-[width] ease-app dur-base hover:w-[184px] hover:border-r hover:border-sidebar-border hover:shadow-[0_0_0_1px_hsl(var(--sidebar-border)),0_18px_40px_-12px_rgba(0,0,0,0.45)]"
+          class="group absolute inset-y-0 left-0 z-30 w-[52px] overflow-hidden bg-sidebar transition-[width] ease-app dur-base hover:w-[184px] hover:delay-[120ms] hover:border-r hover:border-sidebar-border hover:shadow-[0_0_0_1px_hsl(var(--sidebar-border)),0_18px_40px_-12px_rgba(0,0,0,0.45)]"
           :aria-label="t('nav.main')"
         >
           <AppSidebar :collapsed="true" />
@@ -119,5 +125,9 @@ useKeyboardShortcuts(() => [
     </div>
   </div>
 
-  <MobileDrawer :open="mobileOpen" @close="mobileOpen = false" />
+  <MobileDrawer
+    :open="mobileOpen"
+    @close="mobileOpen = false"
+    @open-palette="emit('open-palette')"
+  />
 </template>

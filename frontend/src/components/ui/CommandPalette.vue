@@ -164,21 +164,29 @@ const MIN_POD_QUERY = 2
 // Orders the requests: a slow one that lands after a newer one must not
 // overwrite it.
 let podsSeq = 0
+// …and the superseded one should not keep running at all: `podsApi.list`
+// takes a signal, and an abandoned query on a 3000-pod cluster is not free.
+let podsAbort: AbortController | null = null
 
 async function loadPods(query: string) {
   const q = query.trim()
   const mine = ++podsSeq
+  podsAbort?.abort()
+  podsAbort = null
   if (q.length < MIN_POD_QUERY) {
     pods.value = []
     podsLoading.value = false
     return
   }
   podsLoading.value = true
+  const controller = new AbortController()
+  podsAbort = controller
   try {
     const res = await podsApi.list({
       cluster: cluster.activeCluster,
       namespace: cluster.activeNamespace,
       search: q,
+      signal: controller.signal,
     })
     if (mine !== podsSeq) return
     pods.value = res.items
