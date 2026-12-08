@@ -192,3 +192,4 @@ backend/.coveragerc
 .impeccable/live/server.json
 .impeccable/live/roots.json
 .impeccable/live/sessions/
+.impeccable
