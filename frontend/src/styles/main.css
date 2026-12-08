@@ -280,6 +280,11 @@ html {
      tracking-tight 是给 Geist 的拉丁字母的，而 Geist 没有 CJK —— 负字距落到
      PingFang SC 上，中文标题会挤在一起。<html lang> 由 router/index.ts 跟着
      界面语言写，所以这里能按语言分开。 */
+  :lang(zh) h1,
+  :lang(zh) h2,
+  :lang(zh) h3 {
+    letter-spacing: 0;
+  }
   /* 高对比模式（forced-colors）下系统会覆盖 background-color / border-color，
      于是严重度格子、左缘的轨、灯光行和「下一个」光标一起消失 —— 整个严重度
      编码只剩文字。这几样关掉 forced-color 调整，让它们在自己的颜色里继续读得
