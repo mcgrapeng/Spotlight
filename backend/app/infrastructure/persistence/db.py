@@ -86,10 +86,41 @@ def _apply_migrations(conn) -> None:
         conn.execute(text(f"PRAGMA user_version = {version}"))
 
 
+def _ensure_sqlite_dir(url: str) -> None:
+    """Create the directory a file-backed SQLite database lives in.
+
+    Nothing else creates it: `backend/data/` is gitignored, so a fresh clone
+    does not have it, and `create_async_engine` does not mkdir either — the
+    first connection fails with `unable to open database file` and the whole
+    app refuses to start. That is the documented quick start failing on a
+    clean checkout, so it is created here rather than left to the operator.
+
+    Only the file-backed form is touched. `:memory:` and non-SQLite URLs have
+    no directory to make, and a URL we cannot parse must not turn into a
+    startup error.
+    """
+    if not url.startswith("sqlite"):
+        return
+    # `sqlite+aiosqlite:///./data/app.db` → database is `./data/app.db`.
+    # Three slashes is a relative path, four is absolute; both leave the path
+    # in the part after the last `/` separator of the `///` marker.
+    _, _, path = url.partition("///")
+    path = path.split("?", 1)[0]
+    if not path or path == ":memory:":
+        return
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:  # noqa: PERF203 — read-only volume, wrong owner
+        # Let the engine's own connection attempt report it: the message the
+        # operator gets from SQLAlchemy names the file, which this cannot.
+        log.warning("db.mkdir_failed", path=path, error=str(e))
+
+
 def get_engine():
     global _engine, _sessionmaker
     if _engine is None:
         settings = get_settings()
+        _ensure_sqlite_dir(settings.database_url)
         _engine = create_async_engine(settings.database_url, echo=False, future=True)
         _sessionmaker = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine
