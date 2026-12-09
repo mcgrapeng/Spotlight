@@ -429,3 +429,106 @@ describe('AIPanel retry', () => {
     expect(document.body.textContent).toContain('ai.use')
   })
 })
+
+/**
+ * 真实集群走查发现的缺陷：面板打开时，点日志区任何元素会立刻关闭它。
+ *
+ * DESIGN.md 写的是「AI 分析停靠在右侧，无遮罩、非模态 ——『看着日志问问题』不是
+ * 弹层」。实测面板确实是非模态的（`aria-modal` 为 null、无遮罩、外部未 inert），
+ * 配置也对（`:modal="!inline"` + `:trap-focus="!inline"`），但在日志区
+ * `pointerdown` 的瞬间面板就消失了：点「跟随」、点「暂停」、点日志行都会关，
+ * 只有滚动和点「更多」不会。
+ *
+ * 读者点一下日志行准备对照 AI 的说法，面板就没了 —— 而这正是这个面板存在的理由。
+ */
+describe('AIPanel — 停靠时点日志区不关面板', () => {
+  function mountDocked() {
+    return mount(AIPanel, {
+      props: { inline: true },
+      global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n] },
+      attachTo: document.body,
+    })
+  }
+
+  /**
+   * reka 把这两个事件作为 **`bubbles: false` 的 CustomEvent** 直接派发在**被点的
+   * 外部元素**上（`DismissableLayer/utils.js` 的 `handleAndDispatchCustomEvent`），
+   * 所以只有 document 的捕获阶段能拦到；Vue 的 `@pointer-down-outside` 接的是
+   * emit，实测拦不住。
+   *
+   * 两个都要拦：只拦 `pointerDownOutside` 时实测面板仍然关闭 —— 点按钮会让它
+   * 获得焦点，`focusOutside` 走 `focusin` 这条独立分支把它关了。
+   */
+  function dispatchOutside(target: HTMLElement, name: string): boolean {
+    const ev = new CustomEvent(name, {
+      bubbles: false,
+      cancelable: true,
+      detail: { originalEvent: { target } },
+    })
+    target.dispatchEvent(ev)
+    return ev.defaultPrevented
+  }
+
+  /** 面板外的一个可点元素（模拟日志区的按钮）。 */
+  function outsideButton(): HTMLButtonElement {
+    const b = document.createElement('button')
+    b.textContent = '跟随'
+    document.body.appendChild(b)
+    return b
+  }
+
+  it('停靠时 pointerDownOutside 被拦住', async () => {
+    const store = useAiStore()
+    store.openAsk()
+    const w = mountDocked()
+    await flushPromises()
+    const out = outsideButton()
+    expect(
+      dispatchOutside(out, 'dismissableLayer.pointerDownOutside'),
+      '停靠时外部 pointerdown 没有被拦住',
+    ).toBe(true)
+    w.unmount(); out.remove()
+  })
+
+  // 实测：只拦 pointerDownOutside 时，点按钮仍会关面板 —— focusin 走的是
+  // 另一条独立分支。这条用例守着「两个都拦」。
+  it('停靠时 focusOutside 也被拦住', async () => {
+    const store = useAiStore()
+    store.openAsk()
+    const w = mountDocked()
+    await flushPromises()
+    const out = outsideButton()
+    expect(
+      dispatchOutside(out, 'dismissableLayer.focusOutside'),
+      '停靠时外部 focusin 没有被拦住（点按钮会关掉面板）',
+    ).toBe(true)
+    w.unmount(); out.remove()
+  })
+
+  // 页面上的其它 DismissableLayer（命令面板、Popover、下拉）必须照旧能点外面关闭。
+  it('非停靠（模态）时照旧可被外部点击关闭', async () => {
+    const store = useAiStore()
+    store.openAsk()
+    const w = mountPanel()
+    await flushPromises()
+    const out = outsideButton()
+    expect(dispatchOutside(out, 'dismissableLayer.pointerDownOutside'),
+      '模态面板的外部点击被误拦了').toBe(false)
+    expect(dispatchOutside(out, 'dismissableLayer.focusOutside'),
+      '模态面板的外部 focus 被误拦了').toBe(false)
+    w.unmount(); out.remove()
+  })
+
+  // Esc 仍然要能关（否则面板关不掉了）。
+  it('停靠时 Esc 照旧能关闭', async () => {
+    const store = useAiStore()
+    store.openAsk()
+    const w = mountDocked()
+    await flushPromises()
+    expect(store.open).toBe(true)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(store.open, '停靠时 Esc 关不掉了').toBe(false)
+    w.unmount()
+  })
+})
