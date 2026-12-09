@@ -166,3 +166,48 @@ describe('LogViewer — 引用跳转的视觉确认', () => {
     expect(cursorRows[0]!.text()).not.toContain('the exact line the model quoted verbatim')
   })
 })
+
+/**
+ * 真实集群走查发现的第三个缺陷：跳转被自动跟随拉回尾部。
+ *
+ * 实测（真实集群）：被引用行被搜索词挡住 → `revealLine` 清掉筛选 → 49 组行回来
+ * → **自动跟随还开着**，于是尾巴一长，位置被钉回底部（`atBottom: true`），
+ * 刚跳到的那一行被推走了，`cite-row` 一个都不剩。
+ *
+ * 读者点角标的意思是「我要看这一行」，而跟随的语义是「我要看最新的」—— 两者
+ * 冲突时跳转必须赢，否则清筛选反而把读者送到了他没点的地方。
+ */
+describe('LogViewer — 引用跳转与自动跟随', () => {
+  it('跳转时关掉自动跟随', async () => {
+    const quoted = line('the exact line the model quoted verbatim', 'info')
+    const w = mountViewer([line('older line that is long enough'), quoted], { autoFollow: true })
+    await w.vm.$nextTick()
+    ;(w.vm as unknown as Exposed).revealLine('the exact line the model quoted verbatim')
+    await w.vm.$nextTick()
+    // 父组件持有的那份共享 ref 必须收到 false —— 否则 flush() 继续把新批次插到
+    // 上面，把读者刚跳到的那一行顶走。
+    expect(w.emitted('update:autoFollow')).toBeTruthy()
+    expect(w.emitted('update:autoFollow')!.at(-1)).toEqual([false])
+  })
+
+  it('关跟随后不再被钉回尾部', async () => {
+    const quoted = line('the exact line the model quoted verbatim', 'info')
+    const w = mountViewer([line('older line that is long enough'), quoted], { autoFollow: true })
+    await w.vm.$nextTick()
+    ;(w.vm as unknown as Exposed).revealLine('the exact line the model quoted verbatim')
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    // 高亮还在（没有被跟随拉走）。
+    expect(w.findAll('.cite-row').length).toBeGreaterThan(0)
+  })
+
+  it('已经在看历史（跟随已关）时不重复发事件', async () => {
+    const quoted = line('the exact line the model quoted verbatim', 'info')
+    const w = mountViewer([line('older line that is long enough'), quoted], { autoFollow: false })
+    await w.vm.$nextTick()
+    ;(w.vm as unknown as Exposed).revealLine('the exact line the model quoted verbatim')
+    await w.vm.$nextTick()
+    // 跟随本来就是关的：不必再发一次 false。
+    expect(w.emitted('update:autoFollow')).toBeFalsy()
+  })
+})

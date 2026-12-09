@@ -2454,6 +2454,24 @@ function revealLine(text: string): void {
     return { g, gi, at }
   }
   const jump = (hit: { g: Group; gi: number; at: number }) => {
+    /**
+     * 先关自动跟随。
+     *
+     * **实测（真实集群）：** 被引用行被搜索词挡住 → 这里清掉筛选 → 49 组行回来
+     * → 跟随还开着，于是尾巴一长位置就被钉回底部（`atBottom: true`），刚跳到的
+     * 那一行被推走，`cite-row` 一个都不剩。
+     *
+     * 读者点角标的意思是「我要看这一行」，跟随的语义是「我要看最新的」—— 冲突时
+     * 跳转必须赢，否则清筛选反而把读者送到了他没点的地方。
+     *
+     * `emit` 是必须的，不只是为了让「未读」药丸出现：`autoFollow` 是
+     * PodDetailView 与 usePodLogs 共享的 ref，`flush()` 读它决定新批次是插到
+     * 上面还是攒着 —— 不通知的话父组件那份仍是 true，行会继续挤上来。
+     */
+    if (autoFollow.value) {
+      autoFollow.value = false
+      emit('update:autoFollow', false)
+    }
     // 不动 `focusKey`：它是「下一个错误」的唯一定义（见上面那个 watch），
     // 而引用跳转指向的行未必是 ERROR —— 把光标从真错误上移走等于把读者
     // 的「先看谁」弄丢了。`revealGroup` 自己会调 `flashFocus`，所以先存后还。
