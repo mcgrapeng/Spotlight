@@ -756,6 +756,10 @@ export default {
     severityUnknownRow: '这一行没有可识别的级别',
     severityMapLabel: '日志位置与严重度分布',
     severityMapTitle: '严重度分布 · 点击或拖动跳转，方向键滚动',
+    // 引用跳转找不到那一行时说的话。它可能已经从缓冲里滚出去了（超出
+    // 10000 行的上限），也可能已经不在了 —— 两种都是「你点的那一行不在这
+    // 里」，而读者需要知道自己的引用不是假的。
+    citeLineGone: '那一行已经不在当前的日志里了',
     // ponytail: 容器这一行是筛选器，不是页签。
     //
     // 它原来用 role="tablist" / role="tab" —— 没有 tabpanel，没有

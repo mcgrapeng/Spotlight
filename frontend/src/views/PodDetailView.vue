@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, RefreshCw, Bot, Clock, Star, Search } from '@lucide/vue'
@@ -165,6 +165,33 @@ function openAIAnalyzer() {
 // lines are prepended or held back; LogViewer reads/writes it for the pill
 // toggle and scroll-to-top detection. A single ref is the source of truth.
 const logAutoFollow = ref(true)
+
+/**
+ * 日志面板的 ref —— AI 答案里的引用角标要跳到它里面。
+ *
+ * `revealLine` 按**内容**找那一行（行号只对发给模型的那份片段有意义，而缓冲
+ * 早就变了）。找不到时它自己会 toast 说出这件事。
+ */
+const logViewer = ref<InstanceType<typeof LogViewer> | null>(null)
+
+/**
+ * 引用跳转。
+ *
+ * 面板在 `App.vue`（不在这一页的子树里），所以请求经 `ai.citeSeq` 过来 ——
+ * 一个递增的序号，**同一个 Pod 的两次引用可能指向同一行**，只靠值变化会丢
+ * 第二次。
+ */
+watch(() => ai.citeSeq, (n) => {
+  if (!n || !ai.citeLine) return
+  // 引用只对 analyze 模式有意义（ask 模式的上下文是集群快照，没有日志行），
+  // 而那一页的日志面板就在这里。跳之前先切回日志页签：角标指向的那一行在
+  // 另一个页签里的话，读者点下去什么都不会发生。
+  if (tab.value !== 'logs') tab.value = 'logs'
+  void nextTick(() => {
+    logViewer.value?.revealLine(ai.citeLine!)
+    ai.clearCite()
+  })
+})
 
 const { lines: logLines, unreadCount, error: logError, errorPermission: logErrorPermission, start: logStart, loadEarlier: logLoadEarlier } = usePodLogs({
   cluster, namespace, name, enabled: logsTabActive,
@@ -553,6 +580,7 @@ function searchByName() {
             <!-- 视觉上不给它位置（那一行原来吃掉 40px），读屏的大纲仍然要有。 -->
             <h2 class="sr-only">{{ t('pod.containerLogs') }}</h2>
               <LogViewer
+                ref="logViewer"
                 :lines="logLines"
                 v-model:streaming="logStreaming"
                 v-model:auto-follow="logAutoFollow"

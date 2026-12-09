@@ -745,6 +745,8 @@ export default {
     severityUnknownRow: 'This line has no recognisable level',
     severityMapLabel: 'Log position and severity map',
     severityMapTitle: 'Severity map · click or drag to jump, arrow keys to scroll',
+    // See the zh-CN note: the quoted line has rolled out of the buffer.
+    citeLineGone: 'That line is no longer in the current log',
     // ponytail: the container row is a filter, not a tab list. It used
     // role="tablist" / role="tab" with no tabpanel and no arrow-key
     // navigation, so a screen reader announced a tab. It is a group of

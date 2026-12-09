@@ -37,7 +37,7 @@ const props = withDefaults(defineProps<{
   /**
    * 发给模型的那份日志片段（analyze 模式）。
    *
-   * 给了它，答案里逐字引用的日志行就能标出「发出去的第 N 行」—— 读者点一下
+   *给了它，答案里逐字引用的日志行就能标出「发出去的第 N 行」—— 读者点一下
    * 跳到日志面板的那一行。DESIGN.md 的产品人格是可验证（“读者要能复制这些
    * 串去敲 kubectl”），而 AI 答案此前是全界面唯一不可验证的表面。
    *
@@ -48,6 +48,17 @@ const props = withDefaults(defineProps<{
   pods: () => [],
   excerpt: '',
 })
+
+/**
+ * 读者点了某一条引用的角标。
+ *
+ * 带的是**发出去的那一行的原文**（不是行号）：行号只对这份片段有意义，而
+ * 日志面板未必还持有同一份缓冲（读者可能已经滚动过、SSE 又推了新行）——
+ * 原文能在当前缓冲里重新定位，行号不能。
+ */
+const emit = defineEmits<{
+  cite: [text: string]
+}>()
 
 const blocks = computed(() => parseMarkdown(props.text))
 
@@ -61,13 +72,24 @@ const excerptIndex = computed(() =>
  *
  * 匹配不上就返回 null，答案照常显示 —— 不给一个猜错的证据（见 aiCitations.ts
  * 里为什么只认整行精确相等）。
+ *
+ * **它是一个按钮，不是 span。** 之前是一个带 `title` 的 `span`：读者能看见
+ * 「L42」，却没有任何办法到那一行去 —— 引用因此只是一个提示，不是证据。
+ * 而这个产品里读者要做的事正是「看着 AI 说的这句话，去日志里确认它」。
+ *
+ * 字号从 10px 抬到 `text-xs`（12px）：DESIGN.md 的底线是「中文不使用 12px
+ * 以下的字号」，而它变成按钮之后还要能点 —— 12px 是这一档的下限，也是可点
+ * 目标的合理起点（`.touch-target` 负责把它扩到 44px 高）。
  */
 function citationBadge(value: string): VNode | null {
   const c = findCitation(value, excerptIndex.value)
   if (!c) return null
-  return h('span', {
-    class: 'ml-1.5 inline-flex items-center rounded-sm border border-border bg-muted px-1 text-[10px] font-mono text-muted-foreground align-middle select-none',
+  return h('button', {
+    type: 'button',
+    class: 'ml-1.5 inline-flex items-center rounded-sm border border-border bg-muted px-1 text-xs font-mono text-muted-foreground align-middle select-none transition-colors ease-app dur-fast hover:border-foreground/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background touch-target',
     title: `发给模型的第 ${c.line} 行`,
+    'aria-label': `跳到日志里这一行（发给模型的第 ${c.line} 行）`,
+    onClick: () => emit('cite', c.text),
   }, `L${c.line}`)
 }
 

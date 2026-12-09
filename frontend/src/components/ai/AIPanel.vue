@@ -930,7 +930,12 @@ const citedExcerpt = computed<string>(() => {
             而答案却是整个界面上唯一像终端 dump 的地方。
           -->
           <div aria-live="polite" :aria-busy="loading">
-            <MarkdownAnswer :text="result" :pods="linkablePods" :excerpt="citedExcerpt" />
+            <MarkdownAnswer
+              :text="result"
+              :pods="linkablePods"
+              :excerpt="citedExcerpt"
+              @cite="ai.requestCite"
+            />
             <span v-if="loading" class="animate-pulse" aria-hidden="true">▍</span>
           </div>
           <div v-if="!loading" class="mt-2 flex items-center gap-3">

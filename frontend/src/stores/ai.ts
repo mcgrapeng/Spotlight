@@ -54,6 +54,30 @@ export const useAiStore = defineStore('ai', () => {
    */
   const prefill = ref<string | null>(null)
 
+  /**
+   * 读者点了答案里的引用角标 —— 请日志面板跳到那一行。
+   *
+   * 面板渲染在 `App.vue`（不是 `PodDetailView` 的子组件），所以这条请求要经过
+   * store 才能到日志面板。两个字段：原文 + 一个递增的序号 —— 序号是必需的，
+   * 因为同一个 Pod 的两次引用可能指向同一行（同一份原文），只靠值变化就丢
+   * 了第二次。
+   */
+  const citeLine = ref<string | null>(null)
+  const citeSeq = ref(0)
+
+  /** Ask the log viewer to reveal a quoted line. */
+  function requestCite(text: string) {
+    const q = text.trim()
+    if (!q) return
+    citeLine.value = q
+    citeSeq.value++
+  }
+
+  /** 日志面板处理完了（或找不到那一行）。 */
+  function clearCite() {
+    citeLine.value = null
+  }
+
   /** Open the panel for a cluster-level question. */
   function openAsk(question?: string) {
     mode.value = 'ask'
@@ -79,5 +103,9 @@ export const useAiStore = defineStore('ai', () => {
     prefill.value = null
   }
 
-  return { open, mode, pod, requestId, prefill, openAsk, openAnalyze, close }
+  return {
+    open, mode, pod, requestId, prefill,
+    citeLine, citeSeq, requestCite, clearCite,
+    openAsk, openAnalyze, close,
+  }
 })

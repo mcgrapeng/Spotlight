@@ -265,7 +265,8 @@ const { filtered, searchMatched } = useLogFilters({
   unknownOnly,
 })
 
-defineExpose({})
+/** 恢复：把读者送回他离开的那个位置。 */
+defineExpose({ revealLine })
 
 // 折叠规则（normalize / foldRuns）在 lib/logFold.ts：纯函数，单独可测。
 
@@ -1537,13 +1538,17 @@ function groupHasError(g: Group): boolean {
  *
  * 跨数千像素的日志里，“跳到下一个错误”要的就是「现在就到位」；而平滑滚
  * 动在这里既慢又会被打断。
+ *
+ * @param at  组内要落在哪一行（0 = 组头）。缺省是第一个 ERROR 行 —— `g` / `G`
+ *            的语义；而引用跳转要的是**模型引用的那一行**，它未必是 ERROR，
+ *            也未必是折叠组的头。
  */
-function revealGroup(g: Group, idx: number): void {
+function revealGroup(g: Group, idx: number, at?: number): void {
   flashFocus(g.key)
   // 内容瞬移到了别处 —— 读者此刻正在重新定位自己，一次明确的落点确认。
   // g / G / 点分布条 / 点「下一个」都走这里，所以这一处就够。
   haptic('jump')
-  const lineIdx = g.lines.findIndex(isErrorLine)
+  const lineIdx = at ?? g.lines.findIndex(isErrorLine)
   const within = g.kind === 'run' && lineIdx > 0 ? lineIdx * estSingle : 0
   /**
    * 跳转目标留在视口顶**下面一行**，不贴顶。
@@ -2301,6 +2306,69 @@ function clearAllFilters() {
   search.value = ''
   minSeverity.value = 0
   unknownOnly.value = false
+}
+
+/**
+ * 跳到某一行 —— AI 答案里的引用角标点下来时用。
+ *
+ * **按内容找，不按行号。** 角标上的 `L42` 是「发给模型的那份片段里的第 42
+ * 行」，而这份片段与面板现在的缓冲是两个东西：读者可能已经滚过、SSE 又推了
+ * 新行、筛选也变了。行号在这三件事之后什么都不指向，而原文能重新定位。
+ *
+ * **筛选挡住它时先清筛选。** 那一行可能因为「只看待处理」或搜索词而不
+ * 在屏幕上 —— 而读者点角标的意思是「我要看这一行」。清筛选是唯一能兑现
+ * 那个意思的办法；不声不响地什么都不发生是最坏的答案（读者会以为引用是
+ * 假的）。
+ *
+ * **找不到就什么都不做，并且说出来。** 那一行可能已经从缓冲里滚出去了
+ * （超出 10000 行的上限）。不弹一个「已跳到」的假确认 —— 跳过去就真跳到了。
+ *
+ * @param text 模型逐字引用的那一行（已去首尾空白）。
+ */
+function revealLine(text: string): void {
+  const needle = text.trim()
+  if (!needle) return
+  const find = () => {
+    const line = displayedLines.value.find((l) => l.raw.content.trim() === needle)
+    if (!line) return null
+    const key = lineId(line.raw)
+    const gi = groups.value.findIndex((g) => g.lines.some((l) => lineId(l.raw) === key))
+    if (gi < 0) return null
+    const g = groups.value[gi]!
+    // 组内下标：`revealGroup` 靠它算折叠组里的偏移。
+    const at = g.lines.findIndex((l) => lineId(l.raw) === key)
+    return { g, gi, at }
+  }
+  const jump = (hit: { g: Group; gi: number; at: number }) => {
+    // 不动 `focusKey`：它是「下一个错误」的唯一定义（见上面那个 watch），
+    // 而引用跳转指向的行未必是 ERROR —— 把光标从真错误上移走等于把读者
+    // 的「先看谁」弄丢了。`revealGroup` 自己会调 `flashFocus`，所以先存后还。
+    const keep = focusKey.value
+    revealGroup(hit.g, hit.gi, hit.at)
+    focusKey.value = keep
+  }
+  let hit = find()
+  if (!hit) {
+    // 被筛选挡住了：清掉再找一次。
+    const hadFilters = search.value !== '' || minSeverity.value > 0
+      || unknownOnly.value || selectedContainer.value !== null
+    if (!hadFilters) {
+      toast.error(t('log.citeLineGone'))
+      return
+    }
+    clearAllFilters()
+    selectedContainer.value = null
+    void nextTick(() => {
+      const again = find()
+      if (!again) {
+        toast.error(t('log.citeLineGone'))
+        return
+      }
+      jump(again)
+    })
+    return
+  }
+  jump(hit)
 }
 
 // ponytail: keep help content out of the template to avoid re-listing the same

@@ -74,3 +74,46 @@ describe('MarkdownAnswer — 引用标注行号', () => {
     expect(w.text()).toContain('OOMKilled container web')
   })
 })
+
+/**
+ * P1-2：角标从 span 变成按钮。
+ *
+ * 之前它是一个带 `title` 的 `span`：读者看得见「L2」，却没有任何办法到那一行
+ * 去 —— 引用因此只是一个提示，不是证据。而这个产品里读者要做的事正是「看着
+ * AI 说的这句话，去日志里确认它」。
+ */
+describe('MarkdownAnswer — 引用角标可以点', () => {
+  it('角标是按钮而不是 span', () => {
+    const w = render('`2026-01-01 00:00:02 ERROR OOMKilled container web`', EXCERPT)
+    const badge = w.findAll('button').find((b) => b.text() === 'L2')
+    expect(badge, '找不到角标').toBeTruthy()
+  })
+
+  it('点击角标发出 cite 事件，带的是那一行的原文而不是行号', () => {
+    // 带原文：行号只对发给模型的那份片段有意义，而日志面板的缓冲可能已经
+    // 变了 —— 原文能在当前缓冲里重新定位，行号不能。
+    const w = render('`2026-01-01 00:00:02 ERROR OOMKilled container web`', EXCERPT)
+    const badge = w.findAll('button').find((b) => b.text() === 'L2')!
+    badge.trigger('click')
+    expect(w.emitted('cite')).toEqual([['2026-01-01 00:00:02 ERROR OOMKilled container web']])
+  })
+
+  it('角标的无障碍名说清它会跳到哪里', () => {
+    const w = render('`2026-01-01 00:00:02 ERROR OOMKilled container web`', EXCERPT)
+    const badge = w.findAll('button').find((b) => b.text() === 'L2')!
+    expect(badge.attributes('aria-label')).toContain('第 2 行')
+  })
+
+  // 10px 抬到 12px：DESIGN.md 的底线是「中文不使用 12px 以下的字号」，而它
+  // 变成按钮之后还要能点。
+  it('角标不再用 10px 字号', () => {
+    const w = render('`2026-01-01 00:00:02 ERROR OOMKilled container web`', EXCERPT)
+    expect(w.html()).not.toContain('text-[10px]')
+    expect(w.html()).toContain('text-xs')
+  })
+
+  it('不是引用的 code span 不产生按钮', () => {
+    const w = render('`OOMKilled container web`', EXCERPT)
+    expect(w.findAll('button')).toHaveLength(0)
+  })
+})
