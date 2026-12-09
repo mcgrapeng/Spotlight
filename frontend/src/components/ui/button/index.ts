@@ -9,7 +9,11 @@ export const buttonVariants = cva(
   // 之前 transition-all 没有 duration，落回 Tailwind 默认的 150ms ——
   // 按压反馈比应该的慢，而且 transition-all 会连 box-shadow 一起过渡。
   // 只过渡真正会变的属性：颜色、边框、transform。
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-[color,background-color,border-color,transform] ease-app dur-fast active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  //
+  // transform 单独给 60ms（`.press-fast`，见 main.css）：触屏上 `active` 只在
+  // 手指按着的期间成立，一次普通点击只有 60~100ms —— transform 跟颜色一样走
+  // 120ms 的话，那个收缩常常在手指已经抬起时才跑完一半。
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-[color,background-color,border-color,transform] press-fast ease-app active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {

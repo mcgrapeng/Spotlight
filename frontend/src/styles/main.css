@@ -142,6 +142,25 @@
     /* 被灯照亮的那一行（亮色下是一层很淡的暖色，不是黄底）。 */
     --lamp: 36 100% 88%;
 
+    /*
+     * 灯在**两个主题下长得不一样**，而以前这件事是靠四段
+     * `:root:not(.dark)` 覆盖散在 utilities 层的（`.lamp-row` /
+     * `.next-cursor` / `.lamp-tick` / `.lamp-edge` 各一份）—— 四个覆盖点就是
+     * 四次漂移的机会，而「亮色下灯条在白底上几乎看不见」正是那种漏掉一处就
+     * 静默失效的问题。
+     *
+     * 现在收进 token 层：三个变量，四个类只读它们，一个像素都不变。
+     *   --lamp-ink    灯条本身（光标 / 刻度 / 导航轨的边）
+     *   --lamp-row-bg 被照亮那一行的底
+     *   --lamp-glow   灯条的光晕
+     *
+     * 亮色下 --lamp 是 88% 亮度的淡桃色：行的底叠在近白上只有 1.15:1（等于
+     * 没有这一行），3px 的灯条同样看不见 —— 所以亮色下 ink 用 warning 的深琥珀。
+     */
+    --lamp-ink: hsl(var(--warning));
+    --lamp-row-bg: hsl(var(--warning) / 0.12);
+    --lamp-glow: none;
+
     /* === Radius (统一) === */
     /* ponytail: 主半径 8px，Card 单独 12px，按钮/Badge 6px，Audit §1.3 */
     --radius: 0.5rem;                      /* 8px base — Button/Pill/Badge */
@@ -156,6 +175,18 @@
     --ease-exit: cubic-bezier(0.4, 0, 1, 1);
     --dur-fast: 120ms;
     --dur-base: 200ms;
+    /*
+     * 按下反馈（`active:scale-[0.98]`）自己的时长。
+     *
+     * 按钮的 transition 走 `--dur-fast`（120ms），而 transform 也在那条
+     * transition 里。触屏上 `active` 只在手指按着的期间成立 —— 一次普通的点击
+     * 只有 60~100ms，于是那 120ms 的缓入常常在手指已经抬起时才跑完一半：
+     * 读者看到的是「按下去之后按钮才慢慢缩回去」，甚至完全看不到。
+     *
+     * 60ms：比一次点击短，所以按下的那一下能看到完整的收缩；颜色 / 背景照旧
+     * 120ms（那两样是持续的，不抢时间）。
+     */
+    --dur-press: 60ms;
 
     /* === 外壳尺寸（Pod 详情页 log-first 布局用） === */
     /* AppLayout 的顶栏和内容容器的内边距，Pod 详情页要把自己撑到视口
@@ -250,6 +281,11 @@
 
     /* 被灯照亮的那一行：分诊板上「现在该处理的那一个」。 */
     --lamp: 33 100% 83%;                 /* #FFD9A8 */
+    /* 暗色下灯条用 --lamp 本身（它足够亮），光晕才有「一道光」的读法。
+       见亮色下那三个变量的注释。 */
+    --lamp-ink: hsl(var(--lamp));
+    --lamp-row-bg: hsl(var(--lamp) / 0.07);
+    --lamp-glow: 0 0 10px hsl(var(--lamp) / 0.55);
 
     color-scheme: dark;
   }
@@ -396,18 +432,15 @@
       /* 次要文字从 32% 亮度抬到 26%：它已经过 AA，这一档是给「我要更清楚」的
          读者多留的余量。 */
       --muted-foreground: 240 5% 26%;
+      /* 告警行 / 灯光行的暖底在提高对比度下几乎看不见，抬一档。
+         现在在 token 层抬（见 --lamp-row-bg 的注释），组件里不再有覆盖。 */
+      --lamp-row-bg: hsl(var(--warning) / 0.18);
     }
     .dark {
       --border: var(--muted-foreground);
       --input: var(--muted-foreground);
       --muted-foreground: 216 14% 78%;
-    }
-    /* 告警行 / 灯光行的暖底在提高对比度下几乎看不见，抬一档。 */
-    .lamp-row {
-      background-color: hsl(var(--lamp) / 0.14);
-    }
-    :root:not(.dark) .lamp-row {
-      background-color: hsl(var(--warning) / 0.18);
+      --lamp-row-bg: hsl(var(--lamp) / 0.14);
     }
   }
 
@@ -449,6 +482,21 @@
   .dur-fast { transition-duration: var(--dur-fast); }
   .dur-base { transition-duration: var(--dur-base); }
 
+  /*
+   * 按下反馈的时长：颜色 120ms，transform 60ms。
+   *
+   * 按钮的 `transition-[color,background-color,border-color,transform]` 把四个
+   * 属性列成一条 `transition-property`，而时长只有一份。触屏上 `active` 只在
+   * 手指按着的期间成立 —— 一次普通点击只有 60~100ms，于是 120ms 的缓入常常在
+   * 手指已经抬起时才跑完一半：读者看到的是「按下去之后按钮才慢慢缩回去」，
+   * 甚至完全看不到。
+   *
+   * 写成一个类而不是 Tailwind 的 `transition-duration-[a,b,c,d]` 任意值：
+   * 后者实测在产物里不生成（`dur-press` 在 CSS 里零命中，按钮落回 150ms）。
+   */
+  .press-fast {
+    transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-press);
+  }
   /*
    * 「小标签」——元数据分组标题（容器 / 字段 / 搜索历史 / 快捷键 / 上下文 /
    * 问题 / 回答 / 本组 ×N）。
@@ -531,7 +579,7 @@
 
   /* 被灯照亮的那一行 —— 全界面只有一行。 */
   .lamp-row {
-    background-color: hsl(var(--lamp) / 0.07);
+    background-color: var(--lamp-row-bg);
   }
 
   /* 「下一个」光标：贴在那一行左缘的一道暖光。 */
@@ -541,14 +589,14 @@
     top: 0;
     bottom: 0;
     width: 3px;
-    background-color: hsl(var(--lamp));
-    box-shadow: 0 0 10px hsl(var(--lamp) / 0.55);
+    background-color: var(--lamp-ink);
+    box-shadow: var(--lamp-glow);
   }
 
   /* 同一道光标在严重度分布条上的刻度（那一行可能不在屏幕里）。 */
   .lamp-tick {
-    background-color: hsl(var(--lamp));
-    box-shadow: 0 0 6px hsl(var(--lamp) / 0.7);
+    background-color: var(--lamp-ink);
+    box-shadow: var(--lamp-glow);
   }
 
   /* 导航轨上「你在哪」的那道灯 —— 这道光的第三个用处（光标、刻度、这里）。
@@ -560,29 +608,8 @@
     bottom: 0.375rem;
     width: 2px;
     border-radius: 1px;
-    background-color: hsl(var(--lamp));
-    box-shadow: 0 0 8px hsl(var(--lamp) / 0.6);
-  }
-
-  /* 亮色下 --lamp 是给「被照亮的那一行」用的淡底（88% 亮度），2px 的灯条在白底
-     上几乎看不见。亮色下换 warning 的深琥珀，同样的位置、同样的读法。 */
-  :root:not(.dark) .lamp-edge {
-    background-color: hsl(var(--warning));
-    box-shadow: none;
-  }
-
-  /* 同一件事在亮色下还有两处失效：--lamp 是 88% 亮度的淡桃色，
-     - 行的底色叠在近白上只有 1.15:1（等于没有这一行）；
-     - 3px 的光标条在白底上同样看不见。
-     亮色下都换成 warning：底色用淡琥珀，光标用实心深琥珀。 */
-  :root:not(.dark) .lamp-row {
-    background-color: hsl(var(--warning) / 0.12);
-  }
-
-  :root:not(.dark) .next-cursor,
-  :root:not(.dark) .lamp-tick {
-    background-color: hsl(var(--warning));
-    box-shadow: none;
+    background-color: var(--lamp-ink);
+    box-shadow: var(--lamp-glow);
   }
 
   /* ponytail: 浮层的 enter/exit 动画此前落在 CSS initial 的 `ease` 上。

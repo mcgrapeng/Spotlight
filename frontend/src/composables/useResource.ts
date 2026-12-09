@@ -52,6 +52,19 @@ interface Options<T> {
  * - 不强制要求 fetch 是 useCachedFetch 的 fetcher。两者可以组合:
  *     const fetch = useCachedFetch({ ..., fetcher: () => podsApi.list(...) })
  *     const resource = useResource(fetch.refresh, { watch: () => ... })
+ *
+ * ## 不取消请求，只丢弃结果
+ *
+ * `useResource` 用一个递增的 `seq` 守住每一次写入：被新一次 `load()` 超过的
+ * 响应（切集群、pod → pod 导航）**不写** `data` / `error` / `loading`。但它
+ * **不 `abort` 在飞的请求** —— 与 `usePodList` 不同，后者带 `AbortController`。
+ *
+ * 这个取舍对当前三个调用点都成立（Pod 详情 / 事件 / 收藏，都不是高频切换），
+ * 而丢掉一个只读 GET 的代价是一个后端请求。需要真取消的（搜索框每敲一个
+ * 字符发一次、3000 个 Pod 的集群）走 `usePodList`，它自己管 controller。
+ *
+ * 记在这里是因为两套加载器并存时，下一个人会不知道该用哪个：答案不是「哪个
+ * 更好」，而是「这个调用点会不会在上一条响应落地前又发一条」。
  */
 export function useResource<T>(fetcher: () => Promise<T>, opts: Options<T> = {}) {
   // Only ever called from `<script setup>`, so `useI18n()` is available here.

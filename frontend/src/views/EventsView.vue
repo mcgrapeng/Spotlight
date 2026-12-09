@@ -298,6 +298,10 @@ const typeFilter = computed<'all' | 'Warning' | 'Normal'>({
     const v = route.query.type as string | undefined
     if (v === 'all') return 'all'
     if (v && VALID_TYPES.has(v)) return v as 'Warning' | 'Normal'
+    // 缺省档位由当前数据决定（见上面那段注释）。复核过一轮：它不会让分享链接
+    // 失效 —— 作者看到 Warning 是因为**当时有告警**，同事打开时告警还在就同样
+    // 看到 Warning，告警被 ttl 清掉了就看到全部，而那正是对的（已经没有告警
+    // 可看）。改成固定 `all` 反而会把那 2 条告警埋回第 400 行。
     return hasWarnings.value ? 'Warning' : 'all'
   },
   set(v) {

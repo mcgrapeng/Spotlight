@@ -745,6 +745,11 @@ export default {
     severityUnknownRow: 'This line has no recognisable level',
     severityMapLabel: 'Log position and severity map',
     severityMapTitle: 'Severity map · click or drag to jump, arrow keys to scroll',
+    // aria-valuetext: the raw value is pixels ("slider 43314"). Say lines.
+    severityMapValue: 'Line {line} of {total}',
+    // Visible indicator for the trace filter (the raw `trace:<uuid>` is not self-explanatory).
+    traceFilterActive: 'This trace only',
+    traceFilterTitle: 'Click to clear the trace filter',
     // See the zh-CN note: the quoted line has rolled out of the buffer.
     citeLineGone: 'That line is no longer in the current log',
     // ponytail: the container row is a filter, not a tab list. It used

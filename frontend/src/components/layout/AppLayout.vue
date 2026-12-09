@@ -48,6 +48,12 @@ const mainEl = ref<HTMLElement | null>(null)
  *
  * 键盘用户不受影响：Tab 进侧栏时 `focusin` 直接展开（没有指针，就没有
  * “掠过”这回事）。`.rail-open` 与 `.rail:hover` 的样式等价（见 main.css）。
+ *
+ * **120ms 只拦「掠过」，不拦「误入」。** 实测：指针 3 步横穿轨，60ms 时未展开、
+ * 360ms 时已展开 —— 意图判断在跑。但值班时鼠标停在左缘附近是常态，一次 150ms
+ * 的停顿就把 184px 的面板推到日志舞台上方。所以再加一个**位移**判据：意图窗口
+ * 里累计位移超过 40px 就取消（那是在穿过，不是在停靠）。这不引入任何延迟 ——
+ * 静止的指针位移是 0，照旧在 120ms 后展开。
  */
 const railOpen = ref(false)
 let railTimer: ReturnType<typeof setTimeout> | null = null
@@ -55,17 +61,49 @@ let railTimer: ReturnType<typeof setTimeout> | null = null
 let railHovering = false
 
 const RAIL_INTENT_MS = 120
+/**
+ * 意图窗口内允许的累计位移（像素）。
+ *
+ * 40px：轨只有 52px 宽，而鼠标停靠时的抖动远小于它；真正横穿屏幕的指针在
+ * 120ms 里走得比这远得多。
+ */
+const RAIL_TRAVEL_LIMIT = 40
+/** 进入时指针的位置，以及意图窗口里累计走了多远。 */
+let railEnterX = 0
+let railEnterY = 0
+let railTravel = 0
 
-function onRailEnter() {
+function onRailEnter(e: PointerEvent) {
   railHovering = true
   // 已经在展开中就什么都不做：指针在轨里从一项移到另一项时 `pointerenter`
   // 会再触发一次，而重起定时器会把一个**已经在进行中**的展开推迟到又
   // 120ms 之后 —— 读者看到的是面板“卡了一下才出来”。
   if (railOpen.value || railTimer) return
+  railEnterX = e.clientX
+  railEnterY = e.clientY
+  railTravel = 0
   railTimer = setTimeout(() => {
     railTimer = null
     railOpen.value = true
   }, RAIL_INTENT_MS)
+}
+
+/**
+ * 意图窗口里的位移累计。
+ *
+ * 只在**窗口未结束**时算（`railTimer` 还在）：窗口结束后再动就是读者在已经
+ * 展开的面板里移动，那不该把它收起来。
+ */
+function onRailMove(e: PointerEvent) {
+  if (!railTimer) return
+  railTravel = Math.max(
+    railTravel,
+    Math.abs(e.clientX - railEnterX) + Math.abs(e.clientY - railEnterY),
+  )
+  if (railTravel > RAIL_TRAVEL_LIMIT) {
+    clearTimeout(railTimer)
+    railTimer = null
+  }
 }
 
 function onRailLeave() {
@@ -186,6 +224,7 @@ useKeyboardShortcuts(() => [
           :class="railOpen && 'rail-open'"
           :aria-label="t('nav.main')"
           @pointerenter="onRailEnter"
+          @pointermove="onRailMove"
           @pointerleave="onRailLeave"
           @focusin="onRailFocusIn"
           @focusout="onRailFocusOut"

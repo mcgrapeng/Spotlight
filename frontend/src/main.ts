@@ -27,6 +27,20 @@ await setDayjsLocale(i18n.global.locale.value).catch(() => {})
 // flashes light before switching to dark.
 initTheme()
 
+/**
+ * `<html lang>` 必须在首帧之前写好。
+ *
+ * main.css 有两条规则按语言分支：`:lang(zh) h1/h2/h3 { letter-spacing: 0 }` 和
+ * `:lang(zh) .label-caps { text-transform: none; letter-spacing: 0 }`。而
+ * `router/index.ts` 的 `applyTitle` 是在 `afterEach` 里写 `lang` 的 —— 首次导航
+ * 会跑，但那是**首帧之后**。于是英文界面下首屏第一帧的标签会按中文规则渲染
+ * （不加 uppercase、不加字距），然后跳到英文规则。
+ *
+ * index.html 写死的是 `lang="zh-CN"`，而 locale 可能来自 localStorage 或浏览器
+ * 语言 —— 所以这里按解析出来的 locale 同步写一次，和 initTheme 同一个理由。
+ */
+document.documentElement.lang = String(i18n.global.locale.value)
+
 app.mount('#app')
 
 // 告诉 index.html 里的启动占位：应用已经挂上去了，可以收起来。

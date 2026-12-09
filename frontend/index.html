@@ -51,6 +51,15 @@
         border-radius: 8px; background: #151A22; color: #EEF1F5;
         font: inherit; font-size: 13px; cursor: pointer;
       }
+      /*
+       * 第二个出口：`/login` 是 public 路由，同一个 index.html 就能渲染它 ——
+       * 而它恰恰是不依赖任何可能加载失败的懒加载 chunk 的那一个。
+       */
+      .boot-fallback a {
+        margin-top: 4px; padding: 8px 16px; color: #A6ADB9;
+        font-size: 13px; text-underline-offset: 3px;
+      }
+      .boot-fallback .actions { display: flex; gap: 8px; align-items: center; }
     </style>
   </head>
   <body>
@@ -81,6 +90,14 @@
         <button type="button" onclick="window.location.reload()">
           重新载入 · Reload
         </button>
+        <!--
+          只有「重新载入」的话，刷新失败之后读者就停在原地了：main.ts 的
+          一次性重试（`vite:preloadError`）已经用掉，而按钮只会再刷一次。
+
+          `/login` 是 public 路由，它由同一个 index.html 渲染，不依赖任何
+          懒加载 chunk —— 所以它是这个状态下唯一确定能用的另一个出口。
+        -->
+        <a href="/login">去登录页 · Go to sign in</a>
       </div>
     </div>
     <!--

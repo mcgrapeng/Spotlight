@@ -34,7 +34,18 @@ export const STORAGE_KEYS = {
   /** LogViewer wrap vs nowrap toggle */
   appLogWrap: 'spotlight:log-wrap',
 
-  /** LogViewer recent search history (last 10 entries) */
+  /**
+   * LogViewer recent search history (last 10 entries)。
+   *
+   * **sessionStorage**，不是 localStorage —— 和 `sessionLogFilter` /
+   * `sessionLogScroll` 同一个理由：「最近搜过什么」是**这一轮排错**的上下文。
+   * 两周后打开同一个 Pod，搜索框下面还挂着他上次搜过的十条词，而筛选早就在
+   * 新会话里归零了 —— 同一类状态，两种寿命。
+   *
+   * 原来它是 localStorage：而同一个文件里的筛选与阅读位置都刻意选了
+   * sessionStorage（见它们各自的注释）。搜索历史比筛选更接近「这一轮」——
+   * 它甚至会预填进搜索框。
+   */
   appLogSearchHistory: 'spotlight:log-search-history',
 
   /**

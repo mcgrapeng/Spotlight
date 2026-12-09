@@ -15,6 +15,7 @@ import {
 } from '@lucide/vue'
 import { isComposingEvent, isTypingTarget, keyboardRegionClaimed } from '@/composables/useKeyboardShortcuts'
 import { useDebouncer } from '@/composables/useDebouncer'
+import { haptic } from '@/domain/services/haptics'
 import { podsApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useAiStore } from '@/stores/ai'
@@ -244,11 +245,15 @@ watch(podMatches, async () => {
 })
 
 function go(path: string) {
+  // 内容整屏换掉了 —— 读者此刻正在重新定位自己（和日志面板的跳到错误
+  // 同一个形状，见 haptics.ts）。
+  haptic('jump')
   router.push(path)
   open.value = false
 }
 
 function goPod(pod: PodOut) {
+  haptic('jump')
   router.push({ name: 'pod-detail', params: { namespace: pod.namespace, name: pod.name } })
   open.value = false
 }

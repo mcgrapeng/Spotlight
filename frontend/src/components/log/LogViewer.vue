@@ -258,7 +258,7 @@ const minSeverity = ref(0)
 // 第五个 rank。
 const unknownOnly = ref(false)
 
-const { filtered, searchMatched } = useLogFilters({
+const { filtered, searchMatched, traceFilterActive } = useLogFilters({
   lines: toRef(props, 'lines'),
   search: appliedSearch,
   minSeverity,
@@ -658,27 +658,66 @@ const showStrip = computed(
   () => severityStrip.value.total > viewHeight.value * 1.5,
 )
 
+/**
+ * 分布条对读屏说的位置：**行号**，不是像素。
+ *
+ * `role="slider"` 的 `aria-valuenow` / `aria-valuemax` 以前是
+ * `Math.round(viewTop)` / `severityStrip.total` —— 两个像素数。读屏会念
+ * 「滑块 43314，最大 44000」，而读者不知道 43314 是什么单位。
+ *
+ * 换成行号：`aria-valuetext` 是专门为「值本身不是一个能念的量」准备的。
+ * 这里取的是**偏移表里的组下标**（`indexAt`），它与滚动的像素坐标同一套
+ * 坐标系，所以仍然是精确的。
+ */
+const stripLine = computed(() => {
+  if (groups.value.length === 0) return 0
+  return indexAt(viewTop.value)
+})
+const stripTotalLines = computed(() => groups.value.length)
+
 function stripFraction(e: { clientY: number }, strip: HTMLElement): number {
   const r = strip.getBoundingClientRect()
   if (r.height <= 0) return 0
   return Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
 }
 
+/**
+ * 把滚动位置放到「手指所在的位置」—— 点击时用。
+ *
+ * Always instant. A smooth scroll across thousands of pixels is both slow and
+ * self-defeating here: onScroll captures an anchor every frame and the settle
+ * snaps the reader back to it, so the animation never arrives. A minimap jump
+ * is a teleport — the same reason dragging a scrollbar is.
+ */
 function jumpFromStrip(e: PointerEvent): void {
   const el = scrollEl.value
   if (!el) return
   const total = offsetsBuf[groups.value.length] ?? 0
   if (total <= 0) return
   const target = stripFraction(e, e.currentTarget as HTMLElement) * total - el.clientHeight / 2
-  // Always instant. A smooth scroll across thousands of pixels is both slow and
-  // self-defeating here: onScroll captures an anchor every frame and the
-  // settle snaps the reader back to it, so the animation never arrives. A
-  // minimap jump is a teleport — the same reason dragging a scrollbar is.
   scrollToPosition(
     Math.max(0, Math.min(total - el.clientHeight, target)),
     'correction',
   )
 }
+
+/**
+ * 拖拽的滞回阈值（像素）。
+ *
+ * 分布条 24px 宽，而它在 390px 的手机上紧贴屏幕右缘。`pointerdown` 之前不
+ * 判位移的话，手指落在条上（或者只是滑过它时手指停了一帧）就把 10000 行的
+ * 滚动位置瞬移到落点 —— 而读者的意图可能只是把拇指停在那里。
+ *
+ * 6px：手指的静止抖动远小于它，而有意拖拽的第一步就超过它。这不是延迟：
+ * 越过阈值之后每一步仍然 1:1 跟手。
+ */
+const STRIP_DRAG_THRESHOLD = 6
+
+/** 指针按下时的位置，以及是否已经越过阈值。 */
+let stripDownY: number | null = null
+let stripMoved = false
+/** 越过阈值那一刻的 scrollTop —— 增量拖拽的基准。 */
+let dragStartTop = 0
 
 /**
  * 拖拽中。
@@ -690,16 +729,65 @@ function jumpFromStrip(e: PointerEvent): void {
  * 现在是 ref（模板能看到），`lostpointercapture` 收尾，元素消失时清掉。
  */
 const stripDragging = ref(false)
+
+/**
+ * 把滚动位置放到「手指相对按下点的位移」对应的位置。
+ *
+ * **增量，不是绝对位置。** 绝对位置（`stripFraction(clientY)`）在手指拖出条
+ * 之外时就卡住了 —— 条只有 24px 宽，手指往上滑 100px 之后它不再有任何
+ * 反应，而读者想的是「我还在往上推」。增量让拖出条外仍能继续推。
+ */
+function dragFromStrip(e: PointerEvent): void {
+  const el = scrollEl.value
+  if (!el || stripDownY === null) return
+  const total = offsetsBuf[groups.value.length] ?? 0
+  if (total <= 0) return
+  const strip = e.currentTarget as HTMLElement
+  const r = strip.getBoundingClientRect()
+  if (r.height <= 0) return
+  // 条上 1px 对应内容里多少像素 —— 用拖拽起点的 scrollTop 推算，不读当前
+  // scrollTop（否则每一帧都在累加自己的位移）。
+  const pxPerStripPx = total / r.height
+  const target = dragStartTop + (e.clientY - stripDownY) * pxPerStripPx
+  scrollToPosition(
+    Math.max(0, Math.min(total - el.clientHeight, target)),
+    'correction',
+  )
+}
+
 function onStripPointerDown(e: PointerEvent): void {
   stripDragging.value = true
+  stripDownY = e.clientY
+  stripMoved = false
+  dragStartTop = scrollEl.value?.scrollTop ?? 0
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-  jumpFromStrip(e)
+  // 不在这里跳：先看读者是要点一下还是拖（见 STRIP_DRAG_THRESHOLD）。
 }
 function onStripPointerMove(e: PointerEvent): void {
-  if (stripDragging.value) jumpFromStrip(e)
+  if (!stripDragging.value || stripDownY === null) return
+  if (!stripMoved) {
+    if (Math.abs(e.clientY - stripDownY) < STRIP_DRAG_THRESHOLD) return
+    stripMoved = true
+    // 越过阈值的那一刻对齐到手指下 —— 之后才是增量拖拽。
+    jumpFromStrip(e)
+    stripDownY = e.clientY
+    dragStartTop = scrollEl.value?.scrollTop ?? 0
+    return
+  }
+  dragFromStrip(e)
 }
-function onStripPointerUp(): void {
+function onStripPointerUp(e: PointerEvent): void {
+  // 只有真正的 `pointerup` 才算点击。`pointercancel` / `lostpointercapture`
+  // 是系统把指针抢走了（iOS 三指滑动、下拉通知中心）—— 那时读者没有「点一下」
+  // 这个意图，跳过去等于替他做了一次他没要的长距离瞬移。
+  const isRealUp = e.type === 'pointerup'
+  const wasDragging = stripDragging.value
+  const moved = stripMoved
   stripDragging.value = false
+  stripDownY = null
+  stripMoved = false
+  // 没越过阈值就松手 = 点击：跳到手指落点（点一下仍然立即到位）。
+  if (isRealUp && wasDragging && !moved) jumpFromStrip(e)
 }
 
 function onStripKey(e: KeyboardEvent): void {
@@ -2046,14 +2134,17 @@ function clearSearch() {
   search.value = ''
 }
 
-// === Recent search history (localStorage, last 10, debounced 1.5s) ===
+// === Recent search history (sessionStorage, last 10, debounced 1.5s) ===
 const RECENT_KEY = STORAGE_KEYS.appLogSearchHistory
 const MAX_RECENT = 10
 
 // ponytail: 存的是 JSON 数组，而 `JSON.parse` 对半截字符串抛 SyntaxError ——
 // 这个赋值在组件 setup 里，没有 error boundary 的话那一抛就是整页空白。
 // `readJson` 解析失败按「没存过」处理。
-const recentSearches = ref<string[]>(readJson<string[]>('local', RECENT_KEY, []))
+//
+// `session` 而不是 `local`：「最近搜过什么」是这一轮排错的上下文，和筛选 /
+// 阅读位置同一个寿命（见 storage-keys.ts 里 appLogSearchHistory 的注释）。
+const recentSearches = ref<string[]>(readJson<string[]>('session', RECENT_KEY, []))
 // The overflow menu and the clear confirmation. Both live here because
 // "clear the screen" destroys what the reader is looking at, and the
 // overflow menu is where the action moved to.
@@ -2068,7 +2159,7 @@ watch(search, (v, old) => {
   searchHistoryTimer = setTimeout(() => {
     const next = [q, ...recentSearches.value.filter(s => s !== q)].slice(0, MAX_RECENT)
     recentSearches.value = next
-    writeJson('local', RECENT_KEY, next)
+    writeJson('session', RECENT_KEY, next)
   }, 1500)
 })
 
@@ -2090,7 +2181,7 @@ function applyRecent(q: string) {
 function clearRecent() {
   if (searchHistoryTimer) clearTimeout(searchHistoryTimer)
   recentSearches.value = []
-  removeItem('local', RECENT_KEY)
+  removeItem('session', RECENT_KEY)
 }
 
 // === JSON auto-detect + pretty-print ===
@@ -2561,6 +2652,28 @@ const helpRows = computed(() => [
           <X :size="14" :stroke-width="1.75" />
         </button>
       </div>
+      <!--
+        ponytail: trace 筛选的可见指示。
+
+        点行左缘那条竖条会把搜索框写成 `trace:<uuid>`，于是屏幕上只剩下几行
+        —— 而搜索框里那串 `trace:` 前缀对读者不是自解释的，390px 上搜索框在
+        第二行，读者甚至不一定看得到它。「为什么只剩这几行」因此没有答案。
+
+        一枚说人话的芯片：它存在 = 这个筛选在生效，点它清除。
+      -->
+      <button
+        v-if="traceFilterActive"
+        type="button"
+        @click="clearSearch"
+        :class="cn(
+          'inline-flex items-center gap-1.5 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast shrink-0 touch-target-y',
+          'border-foreground bg-foreground text-background',
+        )"
+        :title="t('log.traceFilterTitle')"
+      >
+        <span>{{ t('log.traceFilterActive') }}</span>
+        <X :size="12" :stroke-width="2" aria-hidden="true" />
+      </button>
       <!--
         ponytail: 工具栏右侧原来是一排 6 个同权重的图标。
 
@@ -3245,9 +3358,10 @@ const helpRows = computed(() => [
       class="relative w-6 shrink-0 select-none cursor-pointer group touch-none"
       role="slider"
       aria-orientation="vertical"
-      :aria-valuenow="Math.round(viewTop)"
+      :aria-valuenow="stripLine"
       :aria-valuemin="0"
-      :aria-valuemax="Math.round(severityStrip.total)"
+      :aria-valuemax="stripTotalLines"
+      :aria-valuetext="t('log.severityMapValue', { line: stripLine, total: stripTotalLines })"
       :aria-label="t('log.severityMapLabel')"
       :title="t('log.severityMapTitle')"
       tabindex="0"

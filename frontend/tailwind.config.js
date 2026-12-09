@@ -136,10 +136,6 @@ export default {
         lg: '0 12px 24px -4px rgba(0, 0, 0, 0.08)',
       },
       keyframes: {
-        'gradient-rotate': {
-          from: { '--gradient-angle': '0deg' },
-          to: { '--gradient-angle': '360deg' },
-        },
         // ponytail: 新到的 ERROR 行闪一次。这条方向文档承诺过
         // （「动效只在数据到达时发生」），但一直没实现 —— SSE 推来一条新
         // 错误，它和历史行长得一模一样，读者不知道自己错过了什么。
@@ -159,21 +155,19 @@ export default {
           from: { opacity: '0', transform: 'translateY(2px)' },
           to: { opacity: '1', transform: 'none' },
         },
-        'accordion-down': {
-          from: { height: '0' },
-          to: { height: 'var(--radix-accordion-content-height)' },
-        },
-        'accordion-up': {
-          from: { height: 'var(--radix-accordion-content-height)' },
-          to: { height: '0' },
-        },
+        // ponytail: 删掉了 `gradient-rotate` 和 `accordion-down` / `accordion-up`。
+        //
+        // 三个都是死的：`gradient-rotate` 全项目零引用；accordion 那两个引用
+        // `--radix-accordion-content-height`，而这个项目用的是 reka-ui（变量名
+        // 是 `--reka-*`），就算有人用 `animate-accordion-down` 也拿不到高度。
+        //
+        // 死 keyframes 的代价不是体积，是误导：下一个人看到 `gradient-rotate`
+        // 会以为界面里有东西在转，看到 accordion 会以为手风琴是动画的 —— 而
+        // `log-flash` 恰恰就是「定义了却没人用」了三轮才接上的（见上面）。
       },
       animation: {
-        'gradient-rotate': 'gradient-rotate 4s linear infinite',
         'log-flash': 'log-flash 400ms var(--ease)',
         'value-in': 'value-in 200ms var(--ease)',
-        'accordion-down': 'accordion-down 0.2s ease-out',
-        'accordion-up': 'accordion-up 0.2s ease-out',
       },
     },
   },
