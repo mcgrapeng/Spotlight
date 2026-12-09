@@ -32,7 +32,9 @@ Spotlight tells you ***why***.
 > was buried at position 88 of a 200-line dump. That gap, *dashboard without
 > diagnosis*, is what Spotlight closes.
 
-Self-hosted. No SaaS, no telemetry, no account. Your cluster, your data, your model.
+It runs on your laptop, against your kubeconfig — nothing deployed into the
+cluster, no desktop client to install. Self-hosted: no SaaS, no telemetry, no
+account. Your cluster, your data, your model.
 
 <br/>
 
@@ -261,11 +263,23 @@ the wrong line is worse than no citation.
 | Verdict instead of raw `phase` | — | — | — | — | **yes** |
 | Pluggable auth | — | — | partial | — | **yes, one file** |
 | Type-safe API → UI | — | — | — | — | **yes, Pydantic → TS** |
+| Usable on a cluster you cannot deploy to | yes | no | yes | yes | **yes** |
+| Install into the cluster | — | required, once per cluster | none | none | **none** |
+| Where it runs | your terminal | inside the cluster | desktop app | your terminal | **your laptop, in a browser** |
 | Self-hosted, no account | yes | yes | yes | yes | **yes** |
 
 Spotlight does not replace `kubectl` — it sits on top of it, and hands you the
 diagnosis. k9s is the fastest thing in a terminal; Lens is a full IDE. Spotlight
 is the web dashboard with diagnosis in the middle.
+
+The deployment row is the one that decides where you can point it. The official
+Dashboard must be deployed into every cluster it shows — on a cluster someone
+else administers, seeing one log line starts with a change request. KubeSphere
+installs into each cluster; Rancher runs a management server and drops an agent
+into every cluster it manages. Lens and k9s also ask nothing of the cluster, but
+one is a desktop app and the other is a terminal. Spotlight is the third shape:
+a browser UI on your laptop that reads the same kubeconfig `kubectl` does — no
+install into the cluster, no install on your machine beyond this repo.
 
 ## Architecture
 
