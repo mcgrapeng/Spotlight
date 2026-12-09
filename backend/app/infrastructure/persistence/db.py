@@ -32,6 +32,39 @@ _MIGRATIONS: tuple[tuple[int, str, str], ...] = (
     (1, "favorites", "owner"),
 )
 
+# Statements that cannot be expressed as "add a column if missing".
+#
+# v2: a favorite is unique per (owner, resource, cluster, namespace, name).
+#
+# `CREATE UNIQUE INDEX` fails if the table already holds duplicates, so the
+# dedupe has to come first. It keeps the OLDEST row of each group (`MIN(id)`) —
+# that is the one the UI has been showing (the frontend's `syncFavorite` takes
+# the first match), so nothing the reader can see changes.
+#
+# Every statement is idempotent: `DELETE ... WHERE id NOT IN (SELECT MIN(id)...)`
+# is a no-op once there are no duplicates, and `CREATE UNIQUE INDEX IF NOT
+# EXISTS` is a no-op once the index exists. That matters because the app runs
+# the whole list on every start.
+_STATEMENT_MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (
+        2,
+        (
+            # Keep the oldest row per (owner, resource, cluster, namespace, name).
+            """
+            DELETE FROM favorites
+            WHERE id NOT IN (
+                SELECT MIN(id) FROM favorites
+                GROUP BY owner, resource_type, cluster, namespace, name
+            )
+            """,
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_favorites_owner_resource
+            ON favorites (owner, resource_type, cluster, namespace, name)
+            """,
+        ),
+    ),
+)
+
 
 def _apply_migrations(conn) -> None:
     current = conn.execute(text("PRAGMA user_version")).scalar_one()
@@ -43,6 +76,13 @@ def _apply_migrations(conn) -> None:
             conn.execute(
                 text(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
             )
+        conn.execute(text(f"PRAGMA user_version = {version}"))
+
+    for version, statements in _STATEMENT_MIGRATIONS:
+        if version <= current:
+            continue
+        for statement in statements:
+            conn.execute(text(statement))
         conn.execute(text(f"PRAGMA user_version = {version}"))
 
 

@@ -77,3 +77,52 @@ async def test_remove_reports_whether_a_row_was_deleted():
         assert await repo.list("alice") == []
         assert await repo.remove(saved.id, "alice") is False
         assert await repo.remove(999, "alice") is False
+
+
+# 重复收藏是幂等的，不是建出第二行。
+#
+# 没有这层保护时，两个标签页 / 一次重试 / 一次绕过前端 `favBusy` 的双击，
+# 都会让表里多一行；而前端的 `syncFavorite` 用 `find` 只取第一条，于是点
+# 「取消收藏」只删掉其中一条 —— 星标灭了，收藏夹里还留着。
+async def test_adding_the_same_favorite_twice_keeps_one_row():
+    async with in_memory_session() as session:
+        repo = SQLFavoriteRepository(session)
+        first = await repo.add(_fav())
+        second = await repo.add(_fav())
+
+        assert second.id == first.id
+        assert len(await repo.list("alice")) == 1
+
+
+async def test_a_re_add_does_not_erase_the_note():
+    """The star button sends `note: ''`. Writing that back on a re-add would
+    erase a note the user typed on the Favorites page."""
+    async with in_memory_session() as session:
+        repo = SQLFavoriteRepository(session)
+        await repo.add(_fav(note="the one that OOMs"))
+        again = await repo.add(_fav(note=""))
+
+        assert again.note == "the one that OOMs"
+        assert (await repo.list("alice"))[0].note == "the one that OOMs"
+
+
+async def test_the_same_name_in_another_namespace_is_a_different_favorite():
+    """The uniqueness key includes namespace and cluster — `default/nginx`
+    exists in nearly every cluster, and each is its own favorite."""
+    async with in_memory_session() as session:
+        repo = SQLFavoriteRepository(session)
+        await repo.add(_fav(namespace="default"))
+        await repo.add(_fav(namespace="kube-system"))
+        await repo.add(_fav(cluster="staging"))
+
+        assert len(await repo.list("alice")) == 3
+
+
+async def test_another_owner_may_favorite_the_same_resource():
+    async with in_memory_session() as session:
+        repo = SQLFavoriteRepository(session)
+        await repo.add(_fav(owner="alice"))
+        await repo.add(_fav(owner="bob"))
+
+        assert len(await repo.list("alice")) == 1
+        assert len(await repo.list("bob")) == 1

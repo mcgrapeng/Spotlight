@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -21,6 +21,21 @@ class FavoriteRow(Base):
     note: Mapped[str] = mapped_column(String(512), default="")
     owner: Mapped[str] = mapped_column(String(128), default="", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    # 同一个 owner 对同一个资源只能有一条收藏。
+    #
+    # 没有这个约束时，`POST /favorites` 重复调用会建出两行，而前端的
+    # `syncFavorite` 用 `find` 只取第一条 —— 于是点星标「取消收藏」只删掉
+    # 其中一条，另一条留在收藏夹里，而界面已经显示「未收藏」。
+    #
+    # `create_all` 只建**缺失的表**，不会给已存在的表补索引，所以这个约束
+    # 还要靠 db.py 的迁移列表落到既有库上（见 _INDEX_MIGRATIONS）。
+    __table_args__ = (
+        UniqueConstraint(
+            "owner", "resource_type", "cluster", "namespace", "name",
+            name="uq_favorites_owner_resource",
+        ),
+    )
 
 
 class AIProviderRow(Base):
