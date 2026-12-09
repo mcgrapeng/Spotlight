@@ -31,4 +31,16 @@
  *
  * Local scratch inspectors (`zz-*`) and the live-dev-stack log spec are not
  * tracked; see `playwright.dev.config.ts` for those.
+ *
+ * **`readme-screenshots.spec.ts`** is not a test — it renders the README's
+ * images from the same fixtures, and has its own config
+ * (`playwright.shot.config.ts`) because it needs a dev server on :7003 and
+ * writes files. The main config ignores it for that reason. Run it by hand
+ * after a UI change that the README shows:
+ *
+ *     node_modules/.bin/playwright test --config=playwright.shot.config.ts
+ *
+ * It deliberately does NOT screenshot a real cluster: the images are committed
+ * to a public repo, and a live capture publishes namespace names, node
+ * hostnames and pod IPs that cannot be recalled once pushed.
  */

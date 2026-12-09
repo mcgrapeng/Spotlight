@@ -122,7 +122,14 @@ export default defineConfig({
   // `functional-live.spec.ts` DOES run here: this config already boots a real
   // backend in front of the fake apiservers, so the spec's "the UI must agree
   // with the API" assertions are meaningful against that stack too.
-  testIgnore: ['**/logs.spec.ts', '**/auth-live.spec.ts', '**/zz-*.spec.ts'],
+  //
+  // `readme-screenshots.spec.ts` is excluded for the same reason the zz-* files
+  // are: it needs a dev server on :7003 and writes files. It has its own config
+  // (`playwright.shot.config.ts`) and is run by hand.
+  testIgnore: [
+    '**/logs.spec.ts', '**/auth-live.spec.ts', '**/zz-*.spec.ts',
+    '**/readme-screenshots.spec.ts',
+  ],
   timeout: 60_000,
   expect: { timeout: 5_000 },
   // ponytail: 文件内串行，文件间并行。

@@ -1,6 +1,6 @@
 # Spotlight · Backend
 
-FastAPI service that powers Spotlight's UI and CLI integrations.
+FastAPI service that powers Spotlight's UI.
 Hexagonal architecture — `application/` (use cases) on top of `domain/` (pure),
 with adapters in `infrastructure/` and `interface/`.
 
@@ -9,9 +9,12 @@ with adapters in `infrastructure/` and `interface/`.
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env              # then edit AI_PROVIDER + key
+cp .env.example .env
 python -m app.server --reload --port 8002
 ```
+
+`data/` is created on first start (it is gitignored), so a fresh clone boots
+without any setup.
 
 OpenAPI: <http://127.0.0.1:8002/docs> · JSON spec: `/openapi.json` · health: `/healthz`.
 
@@ -41,14 +44,21 @@ plus the roles granted to it. The codes are about *Spotlight*, not about the
 cluster behind it — the K8s side is already limited by each session's own
 kubeconfig credentials.
 
-- Catalog: `app/domain/value_objects/permissions.py` — the codes that exist.
+- Catalog: `app/domain/value_objects/permissions.py` — the 12 codes that exist.
 - Built-in roles: `admin` (everything), `user` (everything but the admin
-  surface), `viewer` (read-only). Seeded on startup; `admin` is immutable.
+  surface), `viewer` (read-only, deliberately **without** `pods.logs` — log
+  content is the sensitive half of a cluster read). Seeded on startup; `admin`
+  is immutable.
 - A username nobody assigned a role to keeps today's behaviour: the `user`
   role. Locking somebody out is an explicit act (`disabled`).
 - `ADMIN_USERS=alice,bob` in `.env` grants the admin role to those
   usernames — the bootstrap, since otherwise the first deployment would have
   nobody able to grant the admin role to anybody.
+
+`/ai/analyze` requires **both** `ai.use` and `pods.logs`: it sends log content
+to a model, so anyone who may use it could already read the logs. Enforced in
+code, not left to the built-in roles — a custom role can be built any way an
+operator likes.
 
 | Endpoint (under `/api/v1`) | Needs |
 |---|---|
@@ -63,23 +73,40 @@ the routes that already existed (`/clusters`, `/pods`, `/pods/{ns}/{name}/logs`,
 `/nodes`, `/events`, `/favorites`, `/ai/*`); the frontend only uses them
 to hide what the caller cannot do.
 
+## Auth plugins
+
+Three plugins ship in `app/infrastructure/auth/plugins/`: `token` (shared
+`API_TOKEN`), `teleport` (per-session `tsh login`) and `credentials` (the user
+pastes their own kubeconfig, or an API server plus a token / account +
+password). An empty `AUTH_PROVIDER` is open mode — no login, and a startup
+warning says so. Add a plugin by implementing `AuthPlugin` and registering it in
+that package's `REGISTRY`.
+
+Per-session credentials live in a `0700` directory under `data/sessions/`,
+are never written to the database or the logs, and are removed on logout.
+Orphan directories from a crashed run are reaped at startup.
+
 ## CI
 
-`.github/workflows/ci.yml` runs three jobs: backend tests, frontend
-unit + typecheck, and e2e (real Chromium against a live backend and two fake
-apiservers, see `frontend/e2e/README.md`).
+`.github/workflows/ci.yml` runs three jobs: backend tests (Python 3.13 and
+3.14), frontend unit + typecheck, and e2e (real Chromium against a live backend
+and two fake apiservers, see `frontend/e2e/README.md`).
 
 ## Layout
 
 ```
 app/
-├── application/      commands · queries · handlers · CQRS dispatch
-├── domain/           entities · value objects · port interfaces
-├── infrastructure/   adapters: k8s, db, logging, LLM, auth plugins
+├── application/      commands · queries · handlers · ports (inbound / outbound)
+├── domain/           entities · value objects · domain services
+├── infrastructure/   adapters: ai, auth, cache, config, crypto, k8s, logging, persistence
 ├── interface/api/    FastAPI routers, DTOs, deps, middleware
 └── main.py           app factory + lifespan
 ```
 
-> **Architectural rule:** `app/` never imports `kubernetes` or `litellm` directly.
-> Everything crosses a port defined in `domain/`. To add a new auth provider,
-> LLM, or log source — implement the matching adapter and register it.
+> **Architectural rule:** `domain/` and `application/` never import `kubernetes`
+> or `litellm`. Everything crosses a port declared in `application/ports/`. To
+> add a new auth provider, LLM, or log source — implement the matching adapter
+> and register it.
+
+> **Read-only rule:** no code path calls a mutating Kubernetes API. Spotlight
+> never writes to your cluster; the only thing it writes is its own database.
