@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { clustersApi, namespacesApi } from '@/api/endpoints'
 import { useCachedFetch } from '@/composables/useCachedFetch'
 import { STORAGE_KEYS } from '@/storage-keys'
+import { keysWithPrefix, readJson, removeItem, writeJson } from '@/lib/safeStorage'
 import type { ClusterOut, NamespaceOut } from '@/api/types'
 
 const SELECTION_KEY = STORAGE_KEYS.appClusterSelection
@@ -18,19 +19,18 @@ export const useClusterStore = defineStore('cluster', () => {
   )
 
   function persist() {
-    localStorage.setItem(SELECTION_KEY, JSON.stringify({
+    // 存失败（配额满 / 存储被禁用）不抛：这个选择已经生效了，只是下次
+    // 进页面会回到默认。
+    writeJson('local', SELECTION_KEY, {
       cluster: activeCluster.value, namespace: activeNamespace.value,
-    }))
+    })
   }
 
   function restore() {
-    try {
-      const raw = localStorage.getItem(SELECTION_KEY)
-      if (!raw) return
-      const v = JSON.parse(raw)
-      if (v.cluster) activeCluster.value = v.cluster
-      if (v.namespace) activeNamespace.value = v.namespace
-    } catch { /* ignore */ }
+    const v = readJson<{ cluster?: string; namespace?: string } | null>('local', SELECTION_KEY, null)
+    if (!v) return
+    if (v.cluster) activeCluster.value = v.cluster
+    if (v.namespace) activeNamespace.value = v.namespace
   }
 
   // Restore at store-construction time, not from a parent's onMounted. Vue
@@ -176,17 +176,10 @@ export const useClusterStore = defineStore('cluster', () => {
    * 列表 —— 不报错，只是数据是别人的。
    *
    * 按索引遍历而不是 Object.keys：后者在非标准 Storage shim 上会返回方法名，
-   * 并且漏掉真实条目。
+   * 并且漏掉真实条目（`lib/safeStorage.ts` 的 `keysWithPrefix` 就是这条）。
    */
   function clearCachedSnapshots() {
-    try {
-      const doomed: string[] = []
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i)
-        if (k?.startsWith('cached:')) doomed.push(k)
-      }
-      for (const k of doomed) localStorage.removeItem(k)
-    } catch { /* private mode / disabled storage */ }
+    for (const k of keysWithPrefix('local', 'cached:')) removeItem('local', k)
   }
 
   /** Wipe all cluster state, both in memory and in localStorage. Called on
@@ -198,7 +191,7 @@ export const useClusterStore = defineStore('cluster', () => {
     activeNamespace.value = '_all'
     clustersFetch.rekey('clusters:list')
     nsFetch.rekey('')
-    try { localStorage.removeItem(SELECTION_KEY) } catch { /* private mode */ }
+    removeItem('local', SELECTION_KEY)
     clearCachedSnapshots()
   }
 

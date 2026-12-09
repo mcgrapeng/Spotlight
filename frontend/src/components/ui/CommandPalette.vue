@@ -14,6 +14,7 @@ import {
   RefreshCw, Bot, Keyboard,
 } from '@lucide/vue'
 import { isComposingEvent, isTypingTarget, keyboardRegionClaimed } from '@/composables/useKeyboardShortcuts'
+import { useDebouncer } from '@/composables/useDebouncer'
 import { podsApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useAiStore } from '@/stores/ai'
@@ -208,12 +209,17 @@ watch(open, (v) => {
 
 // The search box drives the query. Debounced: one request per keystroke
 // is one request too many.
-let searchTimer: ReturnType<typeof setTimeout> | null = null
+//
+// maxWait 存在是因为**这个** debounce 驱动的是网络请求：纯 trailing 的话，
+// 读者持续输入时请求永远不会发出 —— 而面板一直显示「输入两个字符开始搜」的
+// 提示。200ms 的 trailing + 1000ms 的 maxWait：快打只发一次，慢打也能看到结果。
+const searchDebouncer = useDebouncer({ wait: 200, maxWait: 1000 })
 watch(search, (q) => {
   if (!open.value) return
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => { void loadPods(q) }, 200)
+  searchDebouncer.schedule(() => { void loadPods(q) })
 })
+// 关面板时丢弃待定的请求：面板已经关了，那次请求的结果没人看。
+watch(open, (v) => { if (!v) searchDebouncer.cancel() })
 
 const podMatches = computed(() => pods.value.slice(0, POD_MATCH_CAP))
 

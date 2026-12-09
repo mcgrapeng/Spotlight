@@ -11,6 +11,7 @@ import ThemeToggle from '@/components/common/ThemeToggle.vue'
 import LocaleSwitcher from '@/i18n/LocaleSwitcher.vue'
 import { useClusterStore } from '@/stores/cluster'
 import { useCachedFetch } from '@/composables/useCachedFetch'
+import { useRefreshOnVisible } from '@/composables/useRefreshOnVisible'
 import { useAiStore } from '@/stores/ai'
 import { STORAGE_KEYS } from '@/storage-keys'
 import dayjs from '@/utils/dayjs'
@@ -63,6 +64,7 @@ function openPalette() {
 // ponytail: badge namespace 跟随顶部 combobox，与 Events 页面对齐。
 // 否则用户在 default namespace 看到 badge 24 但页面 0 条，怀疑事件丢了。
 // (Audit §2.3 + 用户实测反馈)
+const badgeData = ref<number | null>(null)
 const badgeFetch = useCachedFetch<number>({
   key: '',
   fetcher: async () => {
@@ -85,7 +87,7 @@ const badgeFetch = useCachedFetch<number>({
       (e) => e.type === 'Warning' && !!e.last_seen && dayjs(e.last_seen).isAfter(cutoff),
     ).length
   },
-  data: ref<number | null>(null) as unknown as import('vue').Ref<number | null>,
+  data: badgeData as unknown as import('vue').Ref<number | null>,
   loading: ref(false) as unknown as import('vue').Ref<boolean>,
   error: ref<string | null>(null) as unknown as import('vue').Ref<string | null>,
   ttlMs: 30_000,
@@ -94,7 +96,19 @@ const badgeFetch = useCachedFetch<number>({
 // the localStorage TTL check, so this stays the only path that actually hits
 // the network every 5 min (vs. 1 min before). 5 min is fine for a sidebar
 // badge — the user clicks /events to see the live list anyway.
-async function refreshEventBadge() {
+/**
+ * 刷徽标。
+ *
+ * `force` 跳过 30s 的缓存 —— 切回标签页时必须走网络，否则读回来的正是那份
+ * 已经陈旧的缓存，而那次刷新的全部意义就是「我离开过」。定时轮询不需要它：
+ * 缓存的 TTL 比轮询周期短，所以每轮都会自然穿透。
+ *
+ * **调用方必须显式传参。** `watch(src, fn)` 会把 (newVal, oldVal, onCleanup)
+ * 传给 fn，所以把本函数直接当回调会把集群名当成 `force` —— 每次切集群都
+ * 变成一次强制网络请求。同理 `setInterval(fn, ms)`（浏览器里不传参，但写
+ * 成箭头函数才不依赖这一点）。
+ */
+async function refreshEventBadge(force = false) {
   if (!cluster.activeCluster) {
     eventBadge.value = 0
     return
@@ -106,8 +120,15 @@ async function refreshEventBadge() {
     cluster.activeCluster, cluster.activeNamespace || '_all',
   ))
   try {
-    const v = await badgeFetch.loadOrHydrate()
-    if (typeof v === 'number') eventBadge.value = v
+    if (force) {
+      // load() 写 data ref；成功与否都回落到“保留上一个数”。
+      const ok = await badgeFetch.load(true)
+      const v = ok ? badgeData.value : null
+      if (typeof v === 'number') eventBadge.value = v
+    } else {
+      const v = await badgeFetch.loadOrHydrate()
+      if (typeof v === 'number') eventBadge.value = v
+    }
   } catch { /* keep last value */ }
 }
 
@@ -117,13 +138,16 @@ onMounted(() => {
   // the dashboard never disagree about how many warnings there are. The
   // page-level events view is still the source of truth; the badge is a
   // "there's something to look at" hint.
-  badgeTimer = setInterval(refreshEventBadge, 60_000)
+  badgeTimer = setInterval(() => { void refreshEventBadge() }, 60_000)
 })
 onUnmounted(() => {
   if (badgeTimer) clearInterval(badgeTimer)
 })
-watch(() => cluster.activeCluster, refreshEventBadge)
-watch(() => cluster.activeNamespace, refreshEventBadge)
+
+// 切回标签页时补刷，且必须穿透缓存（见 refreshEventBadge 的 force）。
+useRefreshOnVisible({ refresh: () => refreshEventBadge(true) })
+watch(() => cluster.activeCluster, () => { void refreshEventBadge() })
+watch(() => cluster.activeNamespace, () => { void refreshEventBadge() })
 
 // ponytail: 导航只放「工作面」。AI 模型是配置页，住在设置里（`/ai` 路径不动，
 // 书签不失效），不跟总览 / Pods 这类每天干活的面并排。
@@ -173,15 +197,15 @@ const isActive = (path: string) =>
           'mb-2 flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ease-app dur-fast',
           'bg-sidebar-accent/40 hover:bg-sidebar-accent text-sidebar-foreground',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-          props.collapsed ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0' : 'px-2.5 h-8',
+          props.collapsed ? 'justify-center size-10 mx-auto rail-hover:w-full rail-hover:justify-start rail-hover:px-2.5 rail-hover:mx-0' : 'px-2.5 h-8 touch-target',
         )"
         :aria-label="t('nav.askAi')"
         @click="openAsk"
       >
         <Bot :size="props.collapsed ? 18 : 16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
-        <span :class="cn('flex-1 truncate text-left', props.collapsed && 'hidden group-hover:inline')">{{ t('nav.askAi') }}</span>
+        <span :class="cn('flex-1 truncate text-left', props.collapsed && 'hidden rail-hover:inline')">{{ t('nav.askAi') }}</span>
         <kbd
-          :class="cn('font-mono text-xs text-muted-foreground', props.collapsed && 'hidden group-hover:inline')"
+          :class="cn('font-mono text-xs text-muted-foreground', props.collapsed && 'hidden rail-hover:inline')"
           aria-hidden="true"
         >⌘J</kbd>
       </button>
@@ -226,7 +250,7 @@ const isActive = (path: string) =>
             ? 'bg-sidebar-accent text-sidebar-foreground font-medium'
             : 'text-muted-foreground',
           props.collapsed
-            ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0'
+            ? 'justify-center size-10 mx-auto rail-hover:w-full rail-hover:justify-start rail-hover:px-2.5 rail-hover:mx-0 touch-target'
             : 'px-2.5 h-8',
         )"
         :aria-current="isActive(item.path) ? 'page' : undefined"
@@ -243,13 +267,13 @@ const isActive = (path: string) =>
         />
         <!-- 轨态：标签在 hover 浮出的面板里才出现（group 在 AppLayout 的 nav 上）。 -->
         <span
-          :class="cn('flex-1 truncate', props.collapsed && 'hidden group-hover:inline')"
+          :class="cn('flex-1 truncate', props.collapsed && 'hidden rail-hover:inline')"
         >{{ item.label }}</span>
         <span
           v-if="item.badge"
           :class="cn(
             'ml-auto inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-sm bg-warning/15 text-warning text-xs font-mono tabular-nums',
-            props.collapsed && 'hidden group-hover:inline-flex',
+            props.collapsed && 'hidden rail-hover:inline-flex',
           )"
           :title="t('nav.warningBadgeHint')"
           :aria-label="t('nav.warningBadgeHint', { count: item.badge })"
@@ -259,7 +283,7 @@ const isActive = (path: string) =>
         <!-- 轨态没有数字的位置（40px 里塞不下计数），改成图标角上一颗灯点。 -->
         <span
           v-if="props.collapsed && item.badge"
-          class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning group-hover:hidden"
+          class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning rail-hover:hidden"
           aria-hidden="true"
         />
       </router-link>
@@ -280,7 +304,7 @@ const isActive = (path: string) =>
             ? 'bg-sidebar-accent text-sidebar-foreground font-medium'
             : 'text-muted-foreground',
           props.collapsed
-            ? 'justify-center size-10 mx-auto group-hover:w-full group-hover:justify-start group-hover:px-2.5 group-hover:mx-0'
+            ? 'justify-center size-10 mx-auto rail-hover:w-full rail-hover:justify-start rail-hover:px-2.5 rail-hover:mx-0 touch-target'
             : 'px-2.5 h-8',
         )"
         :aria-current="isActive('/settings') ? 'page' : undefined"
@@ -289,7 +313,7 @@ const isActive = (path: string) =>
       >
         <span v-if="isActive('/settings')" class="lamp-edge" aria-hidden="true" />
         <Settings :size="props.collapsed ? 18 : 16" :stroke-width="1.75" class="shrink-0" aria-hidden="true" />
-        <span :class="cn('flex-1 truncate', props.collapsed && 'hidden group-hover:inline')">{{ t('nav.settings') }}</span>
+        <span :class="cn('flex-1 truncate', props.collapsed && 'hidden rail-hover:inline')">{{ t('nav.settings') }}</span>
       </router-link>
       <!-- 偏好一行：主题 / 语言。 -->
       <div v-if="!props.collapsed" class="flex items-center gap-1 shrink-0 h-8">

@@ -77,7 +77,7 @@ const lead = computed<number | null>(() => {
       <div v-if="i === 0" class="flex items-baseline gap-2">
         <router-link
           :to="podLink(item.pod)"
-          class="min-w-0 font-mono text-sm text-foreground break-words hover:underline underline-offset-2"
+          class="min-w-0 inline-flex items-center min-h-6 font-mono text-sm text-foreground break-words hover:underline underline-offset-2"
         >
           {{ shortName(item.pod) }}
         </router-link>
@@ -106,7 +106,7 @@ const lead = computed<number | null>(() => {
         <span class="w-4 shrink-0 tabular-nums text-muted-foreground">{{ i + 1 }}</span>
         <router-link
           :to="podLink(item.pod)"
-          class="min-w-0 font-mono text-muted-foreground break-words hover:text-foreground hover:underline underline-offset-2"
+          class="min-w-0 inline-flex items-center min-h-6 font-mono text-muted-foreground break-words hover:text-foreground hover:underline underline-offset-2"
         >
           {{ shortName(item.pod) }}
         </router-link>

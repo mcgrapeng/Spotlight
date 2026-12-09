@@ -2,7 +2,31 @@ import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import { getI18n } from '@/i18n'
 import { podsApi } from '@/api/endpoints'
 import { readApiError } from '@/lib/apiError'
+import { readJson, writeJson } from '@/lib/safeStorage'
+import { useStaleNotice } from '@/composables/useStaleNotice'
+import { useDebouncer } from '@/composables/useDebouncer'
 import type { PodListOut } from '@/api/types'
+
+/**
+ * 本地快照的 TTL。
+ *
+ * 断网 / apiserver 抖一下之后，这张表会静静停在上一次的数据上，而以前屏幕
+ * 上**没有任何东西**说它有多旧 —— 读者会把自己看到的那一版当成现在的真相。
+ *
+ * 30 秒：比总览的轮询周期短（那样切回来就一定会重拉），又足够让「断网时
+ * 切回这一页」拿得到一份能看的快照。过期不是错误：过期就读不到，走网络。
+ */
+const CACHE_TTL_MS = 30_000
+
+interface CacheEnvelope {
+  value: PodListOut
+  ts: number
+}
+
+/** 缓存键：集群 + 命名空间 + 搜索词。三者任一不同就是另一份数据。 */
+function cacheKey(cluster: string | null, namespace: string | null, search: string): string {
+  return `cached:pods:${cluster ?? ''}:${namespace ?? '_all'}:${search}`
+}
 
 /**
  * Reactive pod list loader — production-hardened.
@@ -47,20 +71,54 @@ export function usePodList(opts: {
   // and useI18n() throws there.
   const t = (key: string) => getI18n().global.t(key)
 
+  /** 「屏幕上的数据有多旧」+ 上一次刷新为什么失败。 */
+  const stale = useStaleNotice()
+
+  /**
+   * 从本地快照里先填上。
+   *
+   * 只在屏幕上还没有行时才填：已经有行时保留它（那正是避免闪屏的那条规则），
+   * 网络回来后自然覆盖。读不到 / 过期都不是错误 —— 当作没缓存。
+   *
+   * 填上的那一刻就用快照自己的 `ts` 标记年龄：那份数据确实是那个时刻读到的，
+   * 而现在屏幕上显示的就是它。不标记的话，刷新失败时 `visible()` 是 false
+   * （`loadedAt` 还是 null），读者看得到旧数据却看不到「有多旧」——
+   * 正是这个 composable 要解决的那件事。
+   */
+  function hydrate(): boolean {
+    const env = readJson<CacheEnvelope | null>(
+      'local',
+      cacheKey(opts.cluster.value, opts.namespace.value, opts.search.value),
+      null,
+    )
+    if (!env || typeof env.ts !== 'number') return false
+    if (Date.now() - env.ts > CACHE_TTL_MS) return false
+    if (!env.value || !Array.isArray(env.value.items)) return false
+    if (data.value.items.length > 0) return false
+    data.value = env.value
+    stale.markLoadedAt(env.ts)
+    return true
+  }
+
   // Single generation counter. `load()` is the only writer of `loading`,
   // `error` and `data` — which is what stops (3) and (4) from regressing into
   // each other. A flag set by the watcher and cleared by a bail-out is a flag
   // with no owner, and that is exactly the permanent-spinner bug.
   let seq = 0
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let activeController: AbortController | null = null
   let alive = true
 
+  /**
+   * 搜索防抖（带 maxWait）。
+   *
+   * maxWait 是必须的：纯 trailing debounce 下，读者持续输入（拼音逐字、按住
+   * 退格）时**每次按键都重置定时器**，于是一次请求都不发 —— 表格停在旧结果
+   * 上，而输入框里是新词。800ms 的上限让慢速输入也能看到中间结果。
+   */
+  const debouncer = useDebouncer({ wait: opts.debounceMs ?? 150, maxWait: 800 })
+
   function clearDebounce() {
-    if (debounceTimer) {
-      clearTimeout(debounceTimer)
-      debounceTimer = null
-    }
+    debouncer.cancel()
   }
 
   function abortInFlight() {
@@ -89,6 +147,10 @@ export function usePodList(opts: {
     const controller = new AbortController()
     activeController = controller
 
+    // 先把本地快照填上：断网 / apiserver 抖一下时，屏幕上至少是上一版而不是
+    // 空表。已经有行时 `hydrate()` 什么都不做（保留旧行，避免闪屏）。
+    hydrate()
+
     loading.value = true
     error.value = null
     errorStatus.value = null
@@ -104,6 +166,13 @@ export function usePodList(opts: {
 
       if (!alive || mySeq !== seq) return
       data.value = result
+      stale.markLoaded()
+      // 写失败（配额满）不报错：缓存只是加速，不是正确性的前提。
+      writeJson(
+        'local',
+        cacheKey(opts.cluster.value, opts.namespace.value, opts.search.value),
+        { value: result, ts: Date.now() },
+      )
     } catch (e: any) {
       if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
       if (!alive || mySeq !== seq) return
@@ -117,6 +186,10 @@ export function usePodList(opts: {
       errorStatus.value = status
       errorPermission.value = permission
       error.value = message ?? (status ? `HTTP ${status}` : network ? t('state.networkError') : t('state.error'))
+      // 屏幕上还有行（刚 hydrate 出来的，或者切换前的旧行）时，不把它们换成
+      // 错误页 —— 旧数据仍然有价值，只需要标清它有多旧。这是总览页早就做了
+      // 的事（`refreshError` 是一条小字，不是整页错误）。
+      if (data.value.items.length > 0) stale.markFailed(error.value)
     } finally {
       if (mySeq === seq) loading.value = false
     }
@@ -124,17 +197,16 @@ export function usePodList(opts: {
 
   function scheduleLoad() {
     if (!alive) return
-    clearDebounce()
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null
-      load()
-    }, opts.debounceMs ?? 150)
+    debouncer.schedule(() => { void load() })
   }
 
   watch(
     () => [opts.cluster.value, opts.namespace.value],
     () => {
       if (!alive) return
+      // 换了一个范围：旧时间戳不属于新范围（「更新于 3 分钟前」说的是上一份
+      // 数据）。缓存键也变了，所以 hydrate 会读新范围自己的那一份。
+      stale.reset()
       // Do NOT empty `data` here. The table's own guard is
       // `loading && data.items.length === 0`, so emptying the data made every
       // cluster / namespace change collapse the grid to a spinner
@@ -169,5 +241,5 @@ export function usePodList(opts: {
     abortInFlight()
   })
 
-  return { data, loading, error, errorStatus, errorPermission, reload }
+  return { data, loading, error, errorStatus, errorPermission, stale, reload }
 }

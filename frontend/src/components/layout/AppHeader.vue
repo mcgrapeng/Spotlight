@@ -46,8 +46,14 @@ onMounted(() => {
     if (h > 0) document.documentElement.style.setProperty('--app-header-h', `${h}px`)
   }
   write()
-  observer = new ResizeObserver(write)
-  observer.observe(el)
+  // 特性检测：没有 ResizeObserver 的环境里 `new` 是 ReferenceError，而它跑在
+  // onMounted 里 —— 那一抛会进 App.vue 的 onErrorCaptured，顶栏所在的整棵
+  // 内容区被换成错误页。没有它只是不会跟着顶栏高度重算（移动端两行 grid
+  // 变高时 Pod 详情页会高出几十像素），而那个兜底值本身还在 CSS 里。
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(write)
+    observer.observe(el)
+  }
 })
 
 onUnmounted(() => {
@@ -84,7 +90,7 @@ onUnmounted(() => {
       <!-- mobile only: hamburger 触发 drawer；desktop 下让出最左给 logo -->
       <button
         type="button"
-        class="md:hidden col-start-1 row-start-1 inline-flex items-center justify-center size-9 rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        class="md:hidden col-start-1 row-start-1 inline-flex items-center justify-center size-9 rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background touch-target"
         :aria-label="t('nav.openMenu')"
         @click="$emit('open-mobile-menu')"
       >
@@ -96,6 +102,10 @@ onUnmounted(() => {
         :class="cn(
           'group col-start-2 row-start-1 flex items-center gap-2 mr-1 md:mr-2 rounded-md py-1 pr-1',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+          // 实测 390px 上这个链接是 318×36：字标是全站唯一写着产品名的地方，
+          // 而它下面就是集群/namespace 组合框 —— 手指点偏了就跳回总览。
+          // 上下外扩 4px 补到 44px 高，左右不动（左边是菜单按钮）。
+          'touch-target-y',
         )"
         :aria-label="t('nav.home')"
       >
@@ -120,10 +130,15 @@ onUnmounted(() => {
         右圆角收掉、第二段左圆角收掉，中间那条线由第二段的左边框提供。
       -->
       <div class="col-start-1 col-end-3 row-start-2 flex items-center md:contents">
+        <!--
+          `touch-target-y` 而不是 `touch-target`：两枚组合框共享中缝（间距 0），
+          四边外扩会让它们的命中区重叠 20px。实测 390px 上它们是 183/184×36。
+          只上下扩：36+16=52px，左右一个像素不动。
+        -->
         <div class="flex items-center flex-1 min-w-0 md:flex-none">
-          <ClusterCombobox class="min-w-0 flex-1 md:flex-none rounded-l-md rounded-r-none border-r-0" />
+          <ClusterCombobox class="min-w-0 flex-1 md:flex-none rounded-l-md rounded-r-none border-r-0 touch-target-y" />
           <NamespaceCombobox
-            class="min-w-0 flex-1 md:flex-none rounded-r-md rounded-l-none"
+            class="min-w-0 flex-1 md:flex-none rounded-r-md rounded-l-none touch-target-y"
             :disabled="namespaceLocked"
             :disabled-reason="t('namespace.lockedOnDetail')"
           />

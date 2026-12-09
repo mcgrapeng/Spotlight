@@ -26,6 +26,12 @@ vi.mock('@/stores/cluster', async () => {
   return { useClusterStore: () => reactiveObj, __cluster: reactiveObj }
 })
 
+// 这些用例不装 Pinia（mount 只挂 i18n），而 DashboardView 现在读了
+// `useAiStore()` —— 不 mock 的话 `getActivePinia()` 直接抛。
+vi.mock('@/stores/ai', () => ({
+  useAiStore: () => ({ open: false, openAsk: vi.fn(), openAnalyze: vi.fn(), close: vi.fn() }),
+}))
+
 vi.mock('@/api/endpoints', () => ({
   podsApi: { stats: vi.fn(async () => structuredClone(stats)) },
 }))
@@ -203,5 +209,109 @@ describe('DashboardView freshness', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+/**
+ * 换命名空间时屏幕不能空。
+ *
+ * 以前 `load(true)` 在 `targetChanged` 时把 `stats` 清空，而它只设 `refreshing`
+ * 不设 `loading` —— 模板三个分支（loading / error / stats）全不匹配，整屏是
+ * 一片空白，连 spinner 都没有。
+ *
+ * 换**集群**仍然必须清空：集群 A 的数字挂在集群 B 的名字下是一句假话。
+ * 换命名空间不清空：旧快照和新问题的答案相关，而 `usePodList` 早就不这么
+ * 做了（「Do NOT empty `data` here」）。
+ */
+describe('DashboardView scope switch', () => {
+  async function clusterStore() {
+    const mod = await import('@/stores/cluster') as unknown as {
+      __cluster: { activeCluster: string; activeNamespace: string }
+    }
+    return mod.__cluster
+  }
+
+  it('keeps the snapshot on screen while a namespace switch is in flight', async () => {
+    const statsMock = (await import('@/api/endpoints')).podsApi.stats as unknown as ReturnType<typeof vi.fn>
+    const __cluster = await clusterStore()
+    __cluster.activeCluster = 'demo-cluster'
+    __cluster.activeNamespace = 'default'
+
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    // 持久 implementation + 开关，而不是 `mockImplementationOnce`：mount 那次
+    // 可能命中 localStorage 缓存而不发请求，于是 once 队列里留给 mount 的那条
+    // 会被切换那一次消费掉 —— 门就没卡住。
+    let gated = false
+    statsMock.mockImplementation(async () => {
+      if (gated) await gate
+      return structuredClone(stats)
+    })
+
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(wrapper.text()).toContain('287')
+
+    gated = true
+    __cluster.activeNamespace = 'kube-system'
+    await flushPromises()
+
+    // The old snapshot is still there — no blank screen, no spinner.
+    expect(wrapper.text()).toContain('287')
+    // … and it says which scope it belongs to, so it can't be read as the new one.
+    expect(wrapper.text()).toContain('正在切换范围')
+    expect(wrapper.text()).toContain('default')
+
+    gated = false
+    release()
+    await flushPromises()
+    // Once the new snapshot lands the notice is gone.
+    expect(wrapper.text()).not.toContain('正在切换范围')
+  })
+  it('still clears the snapshot when the CLUSTER changes', async () => {
+    const statsMock = (await import('@/api/endpoints')).podsApi.stats as unknown as ReturnType<typeof vi.fn>
+    const __cluster = await clusterStore()
+    __cluster.activeCluster = 'demo-cluster'
+    __cluster.activeNamespace = 'default'
+    statsMock.mockResolvedValue(structuredClone(stats))
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(wrapper.text()).toContain('287')
+
+    // 换集群会触发**两个** watcher（集群那个调 load()，命名空间那个调
+    // load(true)），所以两条路径都要卡住，否则第一条一回来快照就填上了。
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    statsMock.mockImplementation(async () => { await gate; return structuredClone(stats) })
+    __cluster.activeCluster = 'cluster-b'
+    __cluster.activeNamespace = '_all'
+    await flushPromises()
+
+    // Cluster A's numbers must not sit under cluster B's name.
+    expect(wrapper.text()).not.toContain('287')
+    release()
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.text()).toContain('287')
+  })
+
+  it('marks the snapshot stale, not fresh, when a namespace refresh fails', async () => {
+    const statsMock = (await import('@/api/endpoints')).podsApi.stats as unknown as ReturnType<typeof vi.fn>
+    const __cluster = await clusterStore()
+    __cluster.activeCluster = 'demo-cluster'
+    __cluster.activeNamespace = 'default'
+    statsMock.mockResolvedValue(structuredClone(stats))
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    statsMock.mockRejectedValue({ response: { status: 500 } })
+    __cluster.activeNamespace = 'kube-system'
+    await flushPromises()
+
+    // The snapshot stayed (the whole point), but the failure is reported and
+    // the scope notice is still up — it never claims to be the new scope.
+    expect(wrapper.text()).toContain('287')
+    expect(wrapper.text()).toContain('刷新失败')
+    expect(wrapper.text()).toContain('正在切换范围')
   })
 })

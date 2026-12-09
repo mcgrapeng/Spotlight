@@ -40,6 +40,29 @@ export function isTypingTarget(el: EventTarget | null): boolean {
 }
 
 /**
+ * 这个 keydown 是不是输入法组合中的一次。
+ *
+ * 中文/日文/韩文用户用拼音或五笔输入时，**每一次按键都是一次组合的中间
+ * 状态**，而不是一个字母：
+ *
+ *   - 敲 `w` `e` `b` 选「web」，期间 `e.key` 是 `Process`（Chromium）而不是
+ *     `'e'`；
+ *   - 确认候选词时按的 `Enter` / 空格，`e.key` 仍然是 `Process` 或原字符，
+ *     但 `e.isComposing` 为 true —— 它是「上屏」，不是「提交」。
+ *
+ * 不拦住这一类的话：日志面板的 `e`（只看待处理）/ `p`（暂停流）/ `c`（清屏）
+ * 会在用户打「web」的时候直接触发；命令面板的 Enter 会在选词时直接跳走。
+ * 而这个产品的搜索框、命令面板、AI 提问框全是中文用户的主路径。
+ *
+ * `keyCode === 229` 是老式但仍然必要的后备：部分输入法（尤其 Windows 上的
+ * 第三方 IME）在组合期间 `isComposing` 是 false 而 keyCode 恒为 229。W3C
+ * 把它标为 deprecated，但 MDN 明确说「有些 IME 仍然只报这个」。
+ */
+export function isComposingEvent(e: KeyboardEvent): boolean {
+  return e.isComposing || e.keyCode === 229
+}
+
+/**
  * Global keyboard shortcut registry.
  *
  * Two-key sequences (e.g. "g d") use a 1.5s timeout between presses.
@@ -60,7 +83,22 @@ export function useKeyboardShortcuts(shortcuts: () => Shortcut[]) {
     return parts.join('+')
   }
 
+  /** 这个按键是不是某个两键序列的首键（重复它只是重新武装，无害）。 */
+  function twoKeyPrefixArmed(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false
+    return shortcuts().some(
+      (s) => s.combo.includes(' ') && s.combo.split(' ')[0]!.toLowerCase() === e.key.toLowerCase(),
+    )
+  }
+
   function handleKeydown(e: KeyboardEvent) {
+    // 输入法组合中的按键不是快捷键（见 isComposingEvent）。放最前面：组合期间
+    // 的 Enter 是「上屏」，不是任何东西的确认键。
+    if (isComposingEvent(e)) return
+    // 长按会连发。⌘J / g d / ⌘K 都是「按一次做一件事」：按住不放会连发
+    // （⌘K 反复开关面板、⌘J 反复重置 AI 面板）。前缀键（g）不拦 —— 它只是
+    // 武装一个待定的序列，重复无害。
+    if (e.repeat && !twoKeyPrefixArmed(e)) return
     const list = shortcuts()
     const k = normalize(e)
     const keyOnly = e.key.toLowerCase()

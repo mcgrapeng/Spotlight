@@ -36,7 +36,7 @@ const OPTIONS: Array<{ key: ThemeMode; icon: typeof Sun; label: string }> = [
         // size-6 → size-7：这个分组在**侧边栏**（主导航区），不是日志
         // 那种密集工具栏。24px 低于 32px 的舒适下限，三个 24px 的按钮
         // 加起来刚好是「点不准」的手感。
-        'inline-flex items-center justify-center size-7 rounded-md transition-colors ease-app dur-fast',
+        'inline-flex items-center justify-center size-7 rounded-md transition-colors ease-app dur-fast touch-target',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         mode === opt.key
           ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground'

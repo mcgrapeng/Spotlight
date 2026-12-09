@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver } from '@vueuse/core'
@@ -27,6 +27,7 @@ import { usePodSorting, DENSITY_CLASSES, type PodDensity, type PodSortKey, type 
 import SortableHeader from '@/components/common/SortableHeader.vue'
 import DensityToggle from '@/components/common/DensityToggle.vue'
 import { STORAGE_KEYS } from '@/storage-keys'
+import { readItem, readJson, removeItem, writeItem, writeJson } from '@/lib/safeStorage'
 import type { PodOut } from '@/api/types'
 
 const route = useRoute()
@@ -34,7 +35,30 @@ const router = useRouter()
 const cluster = useClusterStore()
 const { t } = useI18n()
 
-const search = ref<string>((route.query.search as string) || '')
+// ponytail: 搜索词进 URL（双向）。
+//
+// 以前是 `ref(route.query.search)` —— 只在初始化时读一次，之后敲什么都不写回
+// URL。而 `statusFilter` / `attentionOnly` / `sort` / `dir` 都是双向的，下面
+// `attentionOnly` 的注释写得很清楚：「不进 URL 的话，同事打开看到的是全部
+// 287 个 Pod，读者以为分享的是自己看到的那个答案」。同一个论证适用于搜索词：
+// 复制链接给同事，他看到的不是作者搜出来的那个视图。
+//
+// 写法跟 `statusFilter` 一致（computed + setter，不写双向 watch）：Vue Router 4
+// 把 query 里的 undefined 当字符串 'undefined' 保留，必须显式 delete。
+//
+// 代价：每敲一个字符一次 router.replace。`usePodList` 已有 150ms debounce，
+// 而 AppLayout 的 key 只看 path —— query 变化不会重挂载组件。
+const search = computed<string>({
+  get() {
+    return (route.query.search as string) || ''
+  },
+  set(v) {
+    const newQuery = { ...route.query }
+    if (v) newQuery.search = v
+    else delete newQuery.search
+    router.replace({ query: newQuery })
+  },
+})
 
 // ponytail: 用 computed + setter 双向同步 ?status= ... (Dashboard action items 跳转场景)。
 // 避免双向 watch 写法：Vue Router 4 把 query 中 undefined 当字符串 'undefined' 保留，
@@ -61,7 +85,7 @@ const statusFilter = computed<string>({
   },
 })
 
-const { data, loading, error, errorStatus, errorPermission, reload } = usePodList({
+const { data, loading, error, errorStatus, errorPermission, stale, reload } = usePodList({
   cluster: computed(() => cluster.activeCluster),
   namespace: computed(() => cluster.activeNamespace),
   search,
@@ -78,6 +102,26 @@ const permissionDenied = computed(() => errorStatus.value === 403)
 const LARGE_LIST_THRESHOLD = 500
 
 const pageSizeOptions = [10, 20, 50, 100].map((n) => ({ value: n, label: String(n) }))
+const VALID_PAGE_SIZES = new Set(pageSizeOptions.map((o) => Number(o.value)))
+const DEFAULT_PAGE_SIZE = 20
+
+/**
+ * 每页条数：持久化到 localStorage（这是个人偏好，不是视图的一部分）。
+ *
+ * 以前它只是一个 `ref(20)` —— 每次进页面都回到 20，而读者可能一直在用 100
+ * （一屏扫得更多）。密度偏好已经持久化了（`podTableDensity`），每页条数是同
+ * 一类东西。
+ *
+ * 不进 URL：它不决定「屏幕上剩下哪几行」里的**哪一行**，而进 URL 的那几个
+ * （`status` / `attention` / `sort` / `dir` / `search` / `page`）都决定。把
+ * 偏好写进分享链接会让同事拿到一个他没选过的页面大小。
+ */
+const PAGE_SIZE_KEY = STORAGE_KEYS.podTablePageSize
+const pageSize = ref<number>((() => {
+  const stored = Number(readItem('local', PAGE_SIZE_KEY))
+  return VALID_PAGE_SIZES.has(stored) ? stored : DEFAULT_PAGE_SIZE
+})())
+watch(pageSize, (v) => { writeItem('local', PAGE_SIZE_KEY, String(v)) })
 
 // ponytail: 状态下拉是判定桶，不是 phase —— 值班的人要按「坏了」找那个
 // 该看的 Pod，phase 找不到它（真正坏掉的那个 phase 还是 Running）。
@@ -196,10 +240,26 @@ const attentionCount = computed(() => data.value.items.filter(needsAttention).le
 //
 // 健康行是平的，悬停用中性色：绿色是就绪信号，拿去当悬停装饰等于把
 // 信号稀释掉（Signal Rule）。
+//
+// 5% → 10% 是**实测**出来的，不是感觉：
+//
+//   alpha   暗色行底 vs 卡片底   亮色行底 vs 卡片底
+//     5%    1.060:1 (RGB差 11,4,3)   1.081:1 (RGB差 2,11,11)
+//    10%    1.124:1 (RGB差 22,7,6)   1.179:1 (RGB差 4,23,23)
+//    16%    1.234:1 (RGB差 35,12,10) 1.301:1 (RGB差 7,36,36)
+//
+// 5% 时暗色下 rgb(21,27,35) → rgb(32,31,38) —— 屏幕上看不出区别，
+// 「火埋在 292 行里」那个问题没被解决。10% 是能看出「这一行不一样」的
+// 最小值；再往上（16%）整屏开始泛红，而 290 行里 273 行是健康的，
+// 底色太重会把注意力从真正坏掉的那几行上平摊走。
+//
+// 注意行底只是**冗余信号**：真正说「坏了」的是行内那枚纯红的
+// CrashLoopBackOff 芯片（实测 rgb(239,97,97)）。底色的作用是让扫视时
+// 坏掉的几行连成一片，不是盖过芯片。
 function rowClass(p: PodOut) {
   const tone = podTone(p.containers ?? [])
-  if (tone === 'error') return 'bg-error/5 hover:bg-error/10'
-  if (tone === 'warning') return 'bg-warning/5 hover:bg-warning/10'
+  if (tone === 'error') return 'bg-error/10 hover:bg-error/15'
+  if (tone === 'warning') return 'bg-warning/10 hover:bg-warning/15'
   return 'hover:bg-muted/40'
 }
 
@@ -220,16 +280,34 @@ function open(p: PodOut) {
   router.push({ name: 'pod-detail', params: { namespace: p.namespace, name: p.name } })
 }
 
-const pageSize = ref(20)
-
 /**
  * 只看待处理：坏了的 + 要人看一眼的。
  *
  * 判定（podTone）只在前端有，所以判定筛选是客户端的 —— 289 个 Pod 里
  * 273 个是 Running，筛「失败」得 0 条，而真正该看的那个就在 Running 里：
  * 值班的人要按判定筛，不是按字段筛。
+ *
+ * 进 URL（`?attention=1`）：这是值班时最常按的开关，而它决定屏幕上剩下哪
+ * 几行。不进 URL 的话，“只看待处理 + 按重启倒序”这样一个视图复制给同事，
+ * 同事打开看到的是全部 287 个 Pod 的第一页 —— 读者以为分享的是自己看到的
+ * 那个答案。`statusFilter` / `sort` / `dir` / `search` 已经在 URL 里了，
+ * 这个开关是最后一个漏网的。
+ *
+ * 写法和 `statusFilter` 一致（computed + setter），不写双向 watch：Vue
+ * Router 4 把 query 里的 undefined 当字符串 'undefined' 保留，必须显式
+ * delete 才会真的清掉。
  */
-const attentionOnly = ref(false)
+const attentionOnly = computed<boolean>({
+  get() {
+    return route.query.attention === '1'
+  },
+  set(v) {
+    const newQuery = { ...route.query }
+    if (v) newQuery.attention = '1'
+    else delete newQuery.attention
+    router.replace({ query: newQuery })
+  },
+})
 
 /** 判定是 error 或 warning 的才算「待处理」。 */
 function needsAttention(p: PodOut): boolean {
@@ -286,9 +364,9 @@ watch([sortKey, sortDir], ([k, d]) => {
 // 密度：默认行高是为「好看」定的，SRE 关心的是一屏能扫多少个 Pod。
 const DENSITY_KEY = STORAGE_KEYS.podTableDensity
 const density = ref<PodDensity>(
-  (localStorage.getItem(DENSITY_KEY) as PodDensity | null) ?? 'standard',
+  (readItem('local', DENSITY_KEY) as PodDensity | null) ?? 'standard',
 )
-watch(density, (v) => localStorage.setItem(DENSITY_KEY, v))
+watch(density, (v) => { writeItem('local', DENSITY_KEY, v) })
 const densityClass = computed(() => DENSITY_CLASSES[density.value] ?? DENSITY_CLASSES.standard)
 const densityLabels = computed(() => ({
   compact: t('pods.densityCompact'),
@@ -313,7 +391,47 @@ const visiblePods = computed(() => {
 const { page, totalPages } = usePagination({
   totalItems: computed(() => visiblePods.value.length),
   pageSize,
-  resetKey: computed(() => data.value.items),
+  // 键里是**筛选 / 排序 / 搜索**，不是 `data.value.items`。
+  //
+  // 以前是 items 数组本身：每次刷新（轮询、手点刷新、切回标签页）都换一个
+  // 新数组，于是每次刷新都把页码重置为 1 —— 读者翻到第 3 页，一分钟后自己
+  // 跳回第 1 页，深链 `?page=3` 也在数据到达时被抹掉。
+  //
+  // 真正需要回到第 1 页的只有「屏幕上剩下哪些行」变了的情况：换了筛选、换了
+  // 排序、换了搜索词。数据只是重新拉了一遍的话，第 3 页还是第 3 页。
+  resetKey: computed(() =>
+    `${statusFilter.value}\u0000${attentionOnly.value}\u0000${sortKey.value}\u0000${sortDir.value}\u0000${search.value}`,
+  ),
+})
+
+/**
+ * 页码进 URL（`?page=3`）。
+ *
+ * 这是最后一个决定「屏幕上剩下哪几行」却没进 URL 的东西：排序、筛选、搜索
+ * 都在 URL 里，翻到第 3 页复制链接给同事，他打开看到的是第 1 页 —— 而
+ * 「第 3 页上那几行」正是分享的理由。
+ *
+ * 写法跟 `statusFilter` 一致（computed 读 URL + watcher 写回），不用双向
+ * computed：`page` 由 `usePagination` 拥有，它会在 pageSize / 数据变化时自己
+ * 重置和夹紧 —— 那些写入必须落到内部 ref 上，不能经过 URL setter。
+ *
+ * 两个方向都要「真的有差别才写」，否则两个 watcher 互相绕。
+ */
+const queryPage = computed(() => {
+  const v = Number(route.query.page)
+  return Number.isInteger(v) && v >= 1 ? v : 1
+})
+// URL → 内部。immediate：深链进来就要落在那一页上。
+watch(queryPage, (v) => {
+  if (v !== page.value) page.value = v
+}, { immediate: true })
+// 内部 → URL。`page <= 1` 时删掉参数，而不是写 `page=1`（那不是值得分享的状态）。
+watch(page, (v) => {
+  const q = { ...route.query }
+  if (v <= 1) delete q.page
+  else q.page = String(v)
+  if (String(route.query.page ?? '') === String(q.page ?? '')) return
+  router.replace({ query: q })
 })
 
 const pagedPods = computed(() => {
@@ -335,6 +453,201 @@ function measureOverflow() {
 }
 useResizeObserver(tableWrap, measureOverflow)
 watch(pagedPods, () => nextTick(measureOverflow))
+// 表格容器是 v-if 出来的（没数据时不渲染），所以恢复要挂在它出现的那一刻，
+// 而不是 onMounted —— 那时它还不存在。
+//
+// **只挂在容器出现上是不够的**（实测）：容器出现的那个 tick 里，行还没渲染
+// 完 —— 实测那一刻 `scrollHeight === clientHeight === 634`、tbody 里只有 1
+// 行。此时写 `scrollTop = 2000` 会被浏览器**静默夹到 0**（目标超过了可滚动
+// 范围），而恢复只跑一次，于是这个特性从来没有生效过：实测无论种子
+// sessionStorage、还是真的滚到 2000 后进详情再返回，`scrollTop` 都是 0。
+//
+// 所以恢复必须等到内容真的到位（`pagedPods` 渲染完），并且**在行数变化时重试**
+// —— 第一次数据到达后行数还可能再变（分页 / 密度 / 搜索），而那时同样会被
+// 夹住。`restoreTableScroll` 内部自己判「内容够了没」，不够就留待下一次。
+watch(tableWrap, (el) => { if (el) restoreTableScroll() })
+watch(pagedPods, () => nextTick(restoreTableScroll))
+
+/**
+ * 表格的滚动位置记忆。
+ *
+ * 读者按重启倒序找到罪魁，点进详情看完，返回 —— 组件是重新挂载的（AppLayout
+ * 的 key 只看 path，而从详情 `router.back()` 回来是同一条 path 重新渲染），
+ * 表格回到第 0 行。他得重新滚一遍才能找回刚才那一屏。
+ *
+ * 日志面板已经有一整套身份锚定来做这件事；表格不需要那么复杂 —— 它没有
+ * 虚拟滚动，内容高度不会在背后变，所以一个像素值就够（存的是**行**的偏移，
+ * 而行是固定的）。
+ *
+ * 键里带集群 + 命名空间 + 排序 + 筛选：不同视图的滚动位置互不相干，
+ * 否则在 A 视图滚到 2000px、切到 B 视图会被送到一个空白位置。
+ *
+ * 注释一直写着「排序」，而键里**没有** sortKey / sortDir —— 按重启倒序找到
+ * 罪魁、滚到 400px、切回名称升序，会被送回那个 400px（属于另一种排序）。
+ * 每页条数同理：它决定行有多高。
+ *
+ * **搜索词不在键里，但进记忆里。** 它曾经在里面，代价是每敲一个字符换一次键
+ * —— 一次搜索就把这个视图攒下的所有位置记忆全丢了。
+ *
+ * 而「不进键」不等于「不看它」：搜索词变了，**行就不是同一批行**了，而存的是
+ * 像素 —— 同一个像素在另一批行里指的是另一行。注释曾写「搜索词变了，读者恰恰
+ * 想回到同一个视图」，而实测里那个场景不成立：页码同时被 `usePagination` 的
+ * `resetKey` 归 1（`search` 在里面），读者回到的是**另一个搜索的第一页**。
+ *
+ * 所以：键不动（避免每敲一个字符丢记忆），记忆里多存一个 `search`，恢复时
+ * 比一下 —— 对不上就不恢复。存的时候不换键，代价是一次无用的读取。
+ *
+ * **页码刻意不进键**：翻页时容器不换（表格内部滚动，scrollTop 由浏览器
+ * 保留），进键会让翻页后的滚动位置恢复失效。
+ *
+ * 写的位置挂在 `@scroll` 上而不是 `onBeforeUnmount`：点击行跳详情时组件
+ * 未必走卸载钩子（router.push 在同一个 tick 里换路由），而 scroll 事件
+ * 是一定发生过的。
+ */
+const SCROLL_KEY = computed(() =>
+  `spotlight:pod-table-scroll:${cluster.activeCluster ?? ''}:${cluster.activeNamespace}`
+  + `:${statusFilter.value}:${attentionOnly.value}`
+  + `:${sortKey.value}:${sortDir.value}:${pageSize.value}`,
+)
+
+let scrollSaveRaf = 0
+/**
+ * 读者最后一次**真实**滚到的位置。
+ *
+ * 卸载时浏览器会把 `scrollTop` 夹回 0，所以最后一帧不能靠读它 —— 存这个。
+ */
+let lastKnownTop = 0
+/**
+ * 恢复还没落地：这段时间里不允许写记忆。
+ *
+ * **实测（P1-3）：** 表格容器重新挂载时 `scrollTop` 是 0，而挂载本身会发一次
+ * `scroll` 事件 —— `onTableScroll` 看到 `scrollTop <= 0` 就 `removeItem`，于是
+ * 恢复还没来得及跑，记忆先被自己删了。实测从详情返回后 sessionStorage 里是
+ * `null`，而 `restoreTableScroll` 读到的是 `null`。
+ *
+ * 事件页早就有这个守卫（`EventsView` 的 `restoring`），而它的形状是「恢复进行
+ * 中不写」；这里同理，但要等到**记忆真的用上或确认用不上**为止，而不是一个
+ * rAF —— 容器出现与行到位之间隔的不是一个 rAF（见 `restoreTableScroll` 的
+ * 注释）。
+ *
+ * `rearmRestore` 负责决定它一开始是不是 true：有可恢复的记忆才算。键或搜索词
+ * 变了就重新判一次（换了视图就是另一份记忆）。
+ */
+let restorePending = false
+/** 恢复试了几次（见 restoreTableScroll）。 */
+let restoreAttempts = 0
+
+function rearmRestore(): void {
+  const saved = readJson<{ top?: number; search?: string } | null>('session', SCROLL_KEY.value, null)
+  restoreAttempts = 0
+  restorePending = typeof saved?.top === 'number'
+    && saved.top > 0
+    && (saved.search ?? '') === search.value
+}
+rearmRestore()
+watch([SCROLL_KEY, search], rearmRestore)
+
+function onTableScroll() {
+  measureOverflow()
+  // 一帧一次：滚轮拖动每秒几十个 scroll 事件，而 sessionStorage 写是同步
+  // 主线程工作（和 LogViewer 里同一个理由）。
+  if (scrollSaveRaf) return
+  scrollSaveRaf = requestAnimationFrame(() => {
+    scrollRafWrite()
+  })
+}
+
+function scrollRafWrite() {
+  scrollSaveRaf = 0
+  const el = tableWrap.value
+  if (!el) return
+  // 恢复还没落地（见 restorePending）：这一帧的位置不是读者选的，不写也不删。
+  if (restorePending) return
+  // 卸载中：浏览器已经在把 scrollTop 夹回 0，那不是读者滚回顶部（见 tearingDown）。
+  if (tearingDown) return
+  // 回到顶部时不存 —— 顶不是一个值得恢复的位置，而一个陈旧的 3000px
+  // 会让下一次进入直接落在中间。
+  if (el.scrollTop <= 0) {
+    removeItem('session', SCROLL_KEY.value)
+    return
+  }
+  lastKnownTop = el.scrollTop
+  writeJson('session', SCROLL_KEY.value, { top: el.scrollTop, search: search.value })
+}
+
+/**
+ * 把读者送回他离开时那一屏。
+ *
+ * **写下去，然后看结果 —— 不先量。** 容器出现的那个 tick 里行还没渲染完
+ * （实测 `scrollHeight === clientHeight === 634`、tbody 只有 1 行），此时写
+ * `scrollTop = 2000` 会被浏览器静默夹到 0；而原来的实现只试一次，于是这个
+ * 特性从未生效过。所以这里每次都试，并且**只在真的没落地时**保留待定状态，
+ * 等下一轮（行渲染完 / 分页 / 密度变化都会再调一次）。
+ *
+ * 不预判「可滚动范围够不够」：happy-dom 里 `scrollHeight` / `clientHeight`
+ * 恒为 0，预判会把测试环境里的恢复全部拦住，而那个环境恰恰是唯一能回归验证
+ * 它的。写下去再读回来，在哪个环境里都成立。
+ *
+ * 搜索词对不上就不恢复（见上面「搜索词不在键里，但进记忆里」）：存的是像素，
+ * 而像素只在同一批行里指向同一行。旧格式的记忆（没有 `search` 字段）等价于
+ * `''`，所以老数据在未搜索的视图上照旧能恢复。
+ */
+function restoreTableScroll() {
+  if (!restorePending) return
+  const el = tableWrap.value
+  if (!el) return
+  const saved = readJson<{ top?: number; search?: string } | null>('session', SCROLL_KEY.value, null)
+  if (typeof saved?.top !== 'number' || saved.top <= 0) {
+    restorePending = false
+    return
+  }
+  if ((saved.search ?? '') !== search.value) {
+    restorePending = false
+    return
+  }
+  el.scrollTop = saved.top
+  if (el.scrollTop >= saved.top - 1) {
+    // 落地了。内容比存的时候短时浏览器会把它夹到可滚动范围的上限 —— 那也是
+    // 一个真实位置（底部），不是失败。
+    restorePending = false
+    lastKnownTop = el.scrollTop
+    return
+  }
+  // 没落地：要么行还没渲染完（等下一轮），要么内容确实比存的时候短。
+  // 后者分不清，但它的后果只是下一轮再试一次 —— 而那一轮之后行数不会再变，
+  // 代价是一个 `scrollTo` + 一次读，而不是一个错误的位置。
+  if (++restoreAttempts > 5) {
+    restorePending = false
+    removeItem('session', SCROLL_KEY.value)
+  }
+}
+
+/**
+ * 卸载中。
+ *
+ * **实测：** 点行跳详情时，组件**还没卸载**浏览器就先发了一次 `scroll` 事件，
+ * 而那时 `scrollTop` 已经是 0（容器被拆、或外层 `overflow` 变了导致它被夹回
+ * 0）。实测堆栈：点击后 ~70ms，`SCROLL-EVT top=0 scrollH=6344 rows=100`，
+ * 紧接着 `removeItem`。于是「回到顶部就删记忆」那条规则把读者刚存的位置删了
+ * —— 而这正是这个特性存在的唯一理由。
+ *
+ * `onBeforeUnmount` 能拦到这一段（它比那个 scroll 事件晚），所以在它里面把
+ * 标志立起来，并**同步把最后一次真实位置写进去**（rAF 还没跑的话）。
+ */
+let tearingDown = false
+
+onBeforeUnmount(() => {
+  tearingDown = true
+  if (scrollSaveRaf) {
+    cancelAnimationFrame(scrollSaveRaf)
+    scrollSaveRaf = 0
+  }
+  // rAF 被取消了：把最后一帧的位置补写一次，否则它只存在于内存里。
+  // 位置已知的前提下不要用 scrollRafWrite（它要读 scrollTop，而那可能已经是 0）。
+  if (lastKnownTop > 0) {
+    writeJson('session', SCROLL_KEY.value, { top: lastKnownTop, search: search.value })
+  }
+})
 
 const filtered = computed(
   () => search.value !== '' || statusFilter.value !== 'all' || attentionOnly.value,
@@ -366,9 +679,20 @@ const emptyDescription = computed(() => {
     高度的一列，表格吃掉剩余空间，滚动发生在表格内部，分页条常驻底部。
     移动端保持原来的整页滚动（md 以下不锁高度）。
   -->
-  <div class="flex flex-col gap-5 md:h-[calc(100vh-var(--app-chrome-h))]">
+  <div class="flex flex-col gap-5 md:h-[calc(100dvh-var(--app-chrome-h))]">
     <PageHeader :title="t('route.pods')" :subtitle="subtitle">
       <template #actions>
+        <!--
+          刷新失败 + 屏幕上还有数据时，**不**把表换成错误页：旧数据仍然有价值
+          （读者正在看的那一屏），只是要标清它有多旧。
+          「更新于 3 分钟前」本身就是那个失败的事实，比一个一闪而过的红条诚实。
+        -->
+        <span
+          v-if="stale.visible()"
+          class="text-xs text-warning"
+          role="status"
+          aria-live="polite"
+        >{{ stale.failure() }} · {{ stale.age() }}</span>
         <Button variant="outline" size="sm" :loading="loading" @click="reload" :aria-label="t('pods.refresh')">
           <template #icon>
             <RefreshCw :size="14" :stroke-width="1.75" />
@@ -440,7 +764,7 @@ const emptyDescription = computed(() => {
         @click="search = ''"
       >
         <span>"{{ search }}"</span>
-        <X :size="12" :stroke-width="2.5" />
+        <X :size="12" :stroke-width="2" />
       </button>
       <button
         v-if="statusFilter !== 'all'"
@@ -449,7 +773,7 @@ const emptyDescription = computed(() => {
         @click="statusFilter = 'all'"
       >
         <span>{{ statusFilterLabel }}</span>
-        <X :size="12" :stroke-width="2.5" />
+        <X :size="12" :stroke-width="2" />
       </button>
       <button
         v-if="attentionOnly"
@@ -458,7 +782,7 @@ const emptyDescription = computed(() => {
         @click="attentionOnly = false"
       >
         <span>{{ t('pods.attentionOnly') }}</span>
-        <X :size="12" :stroke-width="2.5" />
+        <X :size="12" :stroke-width="2" />
       </button>
       <span class="text-xs text-muted-foreground">{{ t('pods.resultCount', { count: visiblePods.length }) }}</span>
     </div>
@@ -487,7 +811,18 @@ const emptyDescription = computed(() => {
       :permission="errorPermission"
       :subject="t('pods.subject')"
     />
-    <ErrorState v-else-if="error" :message="error" @retry="reload" />
+    <!--
+      错误页只在**屏幕上没有行**时出现。
+      有行的时候刷新失败不换成错误页：旧数据仍然有价值（读者正在看的那一
+      屏），而「更新于 3 分钟前」已经是那个失败的诚实信号 —— 换成整页错误
+      会把一屏有价值的数据扔掉，而原因只是后台刷新没成功。总览页早就这么
+      做了（`refreshError` 是一条小字，不是整页错误）。
+    -->
+    <ErrorState
+      v-else-if="error && data.items.length === 0"
+      :message="error"
+      @retry="reload"
+    />
 
     <Card v-else class="p-0 overflow-hidden flex flex-col flex-1 min-h-0">
       <div
@@ -510,11 +845,12 @@ const emptyDescription = computed(() => {
         <div
           ref="tableWrap"
           class="absolute inset-0 overflow-auto scroll-x-hint"
-          @scroll="measureOverflow"
+          data-scroll-contain
+          @scroll="onTableScroll"
         >
         <table
           class="w-full"
-          :class="cn(densityClass.text, loading && data.items.length > 0 && 'opacity-60 transition-opacity ease-app dur-base')"
+          :class="cn(densityClass.text, loading && data.items.length > 0 && 'stale-dim')"
         >
           <!--
             ponytail: 表头不许把词劈开。1024 宽时列被挤到 min-content 以下，
@@ -547,25 +883,33 @@ const emptyDescription = computed(() => {
             </tr>
           </thead>
           <tbody>
+            <!--
+              ponytail: 行本身不进 Tab 序。
+              原来 `<tr tabindex="0">` 加上行内那个 `<router-link>`，同一行在
+              键盘和读屏里都出现两次：Tab 要按两下才能过一行（100 行/页就是
+              200 次按键），读屏把同一个 Pod 名念两遍（一遍是行、一遍是链接）。
+              而链接本来就带 `aria-label`（“查看 X 详情”）并且 `@click.stop`，
+              它就是这一行的键盘入口。
+              鼠标仍然可以点整行（`@click` 留在 `<tr>` 上）。
+            -->
             <tr
               v-for="row in pagedPods"
               :key="`${row.namespace}/${row.name}`"
               :style="{ contentVisibility: 'auto', containIntrinsicSize: `auto ${densityClass.intrinsic}` }"
               :class="cn(
                 'border-b border-border last:border-0 cursor-pointer transition-colors ease-app dur-fast',
-                'focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:ring-offset-0',
+                // 行本身不再可聚焦（见上面），所以「我在哪一行」由链接的焦点
+                // 传上来：focus-within 把整行点亮，而不是只有那个链接有一圈环。
+                'focus-within:bg-muted/60',
                 clsOf(row),
               )"
-              tabindex="0"
               @click="open(row)"
-              @keydown.enter="open(row)"
-              @keydown.space.prevent="open(row)"
             >
               <td class=" min-w-0" :class="densityClass.cell">
                 <div class="flex flex-col gap-0.5 min-w-0">
                   <router-link
                     :to="{ name: 'pod-detail', params: { namespace: row.namespace, name: row.name } }"
-                    class="font-mono text-sm font-medium text-foreground truncate max-w-[320px] rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    class="inline-flex items-center min-h-6 font-mono text-sm font-medium text-foreground truncate max-w-[320px] rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                     :title="row.name"
                     :aria-label="t('pods.viewDetail', { name: row.name })"
                     @click.stop
@@ -633,7 +977,9 @@ const emptyDescription = computed(() => {
                       :key="i"
                       :title="containerStateText(c, t('pods.containerReady'), t('pods.containerNotReady'))"
                       :class="cn(
-                        'inline-block w-2 h-2 rounded-full',
+                        // 6px，和手机卡片、Pod 详情页事实条同一个尺寸（DESIGN.md：
+                        // 状态点 6px）。桌面表格原来 8px 是三处里唯一的偏离。
+                        'inline-block w-1.5 h-1.5 rounded-full',
                         containerDotClass(c),
                       )"
                     />
@@ -695,7 +1041,7 @@ const emptyDescription = computed(() => {
       <!-- 平板 / 手机: 卡片列表 (Audit §14.1) -->
       <!-- Was `!loading && ...`: every filter change hid the entire card list
            on mobile while the refetch was in flight. Same flash as the table. -->
-      <div v-if="data.items.length > 0" class="md:hidden divide-y divide-border" :class="loading && 'opacity-60 transition-opacity ease-app dur-base'">
+      <div v-if="data.items.length > 0" class="md:hidden divide-y divide-border" :class="loading && 'stale-dim'">
         <button
           v-for="row in pagedPods"
           :key="`${row.namespace}/${row.name}`"

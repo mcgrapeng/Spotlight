@@ -296,4 +296,136 @@ describe('AIPanel 在飞的请求', () => {
     expect(document.body.textContent).not.toContain('超时')
     expect(analyzeButton().disabled).toBe(false)
   })
+
+  // 分诊板的「问 AI」入口带着一个已经写好的问题进来 —— 读者不用自己打。
+  // 预填必须赢过「还回上一条」，而上一条是他上一次问的。
+  it('prefills the question, and the prefill wins over the previous exchange', async () => {
+    const store = useAiStore()
+    mountPanel()
+    // 先有一条上一轮的问答。
+    store.openAsk('上一轮的问题')
+    await flushPromises()
+    const box = document.querySelector('#ai-question') as HTMLTextAreaElement
+    expect(box.value).toBe('上一轮的问题')
+
+    // 带着新问题重开。
+    store.openAsk('3 个 Pod 频繁重启，为什么？')
+    await flushPromises()
+    const next = document.querySelector('#ai-question') as HTMLTextAreaElement
+    expect(next.value).toBe('3 个 Pod 频繁重启，为什么？')
+    // 预填不是「还回来的上一条」，所以不能挂那条「依据可能已过时」的警告。
+    expect(document.body.textContent).not.toContain('上一条')
+  })
+
+  // 预填只属于这一次打开 —— 下次从 ⌘J 进来，提问框不能留着一句别人的问题。
+  it('does not carry the prefill into the next open', async () => {
+    const store = useAiStore()
+    mountPanel()
+    store.openAsk('带着的问题')
+    await flushPromises()
+    store.openAsk()
+    await flushPromises()
+    const box = document.querySelector('#ai-question') as HTMLTextAreaElement
+    expect(box.value).toBe('')
+  })
+})
+
+/**
+ * 失败之后读者要能重试。
+ *
+ * 以前错误态只有一行字：ask 模式跑几十秒、花模型的钱，而他写好的问题还在
+ * 框里 —— 没按钮他得自己重新按提交，或者更糟：以为问题出在提问上，去改写
+ * 问题。
+ */
+describe('AIPanel retry', () => {
+  /** All buttons whose text is exactly the retry label. */
+  function retryButtons(): HTMLButtonElement[] {
+    return Array.from(document.querySelectorAll('button'))
+      .filter((b) => b.textContent?.trim() === '重试')
+  }
+
+  async function askAndFail(error: unknown) {
+    const store = useAiStore()
+    ;(aiApi.askStream as unknown as ReturnType<typeof vi.fn>)
+      .mockRejectedValueOnce(error)
+      .mockImplementationOnce(async (_id: number, _q: string, _c: string, onDelta: (t: string) => void) => {
+        onDelta('重试后的答案')
+      })
+    mountPanel()
+    store.openAsk()
+    await flushPromises()
+    const input = document.querySelector('#ai-question') as HTMLTextAreaElement
+    input.value = '哪个 Pod 在反复重启？'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    askButton().click()
+    await flushPromises()
+    await frame()
+  }
+
+  it('offers a retry after a timeout, and retrying reuses the question', async () => {
+    await askAndFail({ code: 'ECONNABORTED' })
+
+    expect(document.body.textContent).toContain('请求超时')
+    expect(retryButtons().length).toBe(1)
+
+    // The question the reader typed is still in the box — retry must not
+    // make him type it again.
+    const input = document.querySelector('#ai-question') as HTMLTextAreaElement
+    expect(input.value).toBe('哪个 Pod 在反复重启？')
+
+    retryButtons()[0]!.click()
+    await flushPromises()
+    await frame()
+
+    // The error cleared and the second attempt's answer is on screen.
+    expect(document.body.textContent).not.toContain('请求超时')
+    expect(document.body.textContent).toContain('重试后的答案')
+    // Two attempts were actually made.
+    expect(vi.mocked(aiApi.askStream).mock.calls.length).toBe(2)
+  })
+
+  it('keeps the part of a streamed answer that already arrived', async () => {
+    // ask 是流式的：超时那一刻答案已经写出了一部分，而那部分是读者花了钱
+    // 等来的。重试如果从头清空，就把它丢了。
+    const store = useAiStore()
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    ;(aiApi.askStream as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_id: number, _q: string, _c: string, onDelta: (t: string) => void) => {
+        onDelta('已经写出来的半截')
+        await gate
+        throw { code: 'ECONNABORTED' }
+      },
+    )
+    mountPanel()
+    store.openAsk()
+    await flushPromises()
+    const input = document.querySelector('#ai-question') as HTMLTextAreaElement
+    input.value = '问题'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    askButton().click()
+    await flushPromises()
+    await frame()
+    expect(document.body.textContent).toContain('已经写出来的半截')
+
+    release()
+    await flushPromises()
+    await frame()
+
+    // The failure is reported AND the partial answer survived.
+    expect(document.body.textContent).toContain('请求超时')
+    expect(document.body.textContent).toContain('已经写出来的半截')
+  })
+
+  it('does NOT offer a retry for a permission denial', async () => {
+    // 重试不会授予权限 —— 这条规则已经守在日志面板、Pod 列表、事件页上，
+    // 这个面板的权限拒绝以前是裸文字。
+    await askAndFail({
+      response: { status: 403, data: { detail: { code: 'forbidden', permission: 'ai.use', message: '没有权限' } } },
+    })
+    expect(retryButtons().length).toBe(0)
+    expect(document.body.textContent).toContain('ai.use')
+  })
 })

@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import LogViewer from '../LogViewer.vue'
 import { getI18n } from '@/i18n'
+
+// 面板把筛选存在 sessionStorage（见 LogViewer 的「筛选持久化」）。这个文件
+// 以前没有 beforeEach，而同目录的其它用例会用同一个默认键写筛选 ——
+// 不清就是跨文件串状态。
+beforeEach(() => {
+  sessionStorage.clear()
+})
 
 // The log renders oldest-first with the tail at the BOTTOM of the scroller,
 // so "the reader is at the tail" is a distance from the bottom, not a

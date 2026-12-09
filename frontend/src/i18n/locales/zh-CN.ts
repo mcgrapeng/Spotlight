@@ -62,6 +62,9 @@ export default {
     nodesUnreadable: '节点信息不可读',
     refresh: '刷新',
     refreshFailed: '刷新失败，仍是上一次的数据',
+    // ponytail: 换命名空间时旧快照留在屏幕上（见 staleScope），而它不属于
+    // 当前范围 —— 不说出来的话，读者会把上一个 namespace 的数字当成这个的。
+    switchingScope: '正在切换范围，下面仍是 {scope} 的数据',
     actionRequired: '其他待处理',
     actionHint: '点链接去查',
     actionFailedPods: '{count} 个 Failed Pod',
@@ -84,6 +87,12 @@ export default {
     heroAllClearHint: '没有需要你处理的事',
     heroRunningFact: '{running} / {total} 个 Pod 处于 Running',
     heroOpen: '去看看',
+    // 分诊板上的「问 AI」入口。预填的问题必须是这一条行动项自己的话 ——
+    // 「发生了什么」这种空话等于把工作推回给读者。
+    askAi: '问 AI',
+    askAiAbout: '问 AI：{topic}',
+    askAiQuestionWhy: '{topic}，为什么？',
+    askAiQuestionWhat: '{topic}，这是什么意思？',
     phaseDistribution: 'Pod 阶段分布',
     actionFrequentRestartsDetail: '按重启次数倒序，罪魁在前',
     // ponytail: 那张表原来是一张条形图，每根条的长度是 restarts/max ——
@@ -193,6 +202,20 @@ export default {
     loading: '加载节点…',
     emptyTitle: '没有节点',
     emptyDescription: '当前集群尚未注册任何 Node',
+    // 50 个节点的集群里找那个 NotReady 的以前只能滚 —— 而顶部那张卡已经写着
+    // 「2 个未就绪」，却没有任何动作能直接看到它们。
+    filtersLabel: '筛选节点',
+    filterByStatus: '按状态筛选',
+    filterAll: '全部',
+    filterReady: '就绪',
+    filterNotReady: '未就绪',
+    searchPlaceholder: '搜索节点名、角色、系统…',
+    searchLabel: '搜索节点',
+    clearSearch: '清空搜索',
+    clearFilters: '清空筛选',
+    // 筛选无匹配**不是**「集群里没有节点」—— 后者是关于集群的一句假事实。
+    emptyFilteredTitle: '没有匹配的节点',
+    emptyFilteredDescription: '当前筛选在 {total} 个节点里没有匹配。',
     // 节点列表被裁剪 ≠ 集群没有节点。前者要有专门的文案和出口，
     // 否则读者会把权限问题当成事实。
     permissionTitle: '没有权限查看节点',
@@ -252,6 +275,14 @@ export default {
     refresh: '刷新',
     filterByType: '按类型过滤',
     filterAll: '全部',
+    // 一次拉回来最多 1000 条，而以前只能按类型筛 —— 想找「那个
+    // ImagePullBackOff 的 Pod」只能 Ctrl+F 或者滚。
+    searchPlaceholder: '搜索原因、消息、对象…',
+    searchLabel: '搜索事件',
+    clearSearch: '清空搜索',
+    // 搜不到**不是**「该命名空间下没有事件」—— 后者是关于集群的一句假事实。
+    emptySearchTitle: '没有匹配的事件',
+    emptySearchDescription: '「{query}」在最近 {total} 条事件里没有匹配。事件保留时间有限，更早的已经清理。',
     showingLatest: '仅显示最近 {count} 条事件',
     // 侧边栏徽标数的是「最近 5 分钟」，这一页列的是全部 Warning。两个数字
     // 并排说出来，读者不用猜哪个是真的（实测：徽标 7 / 页面 8）。
@@ -564,10 +595,14 @@ export default {
     logAnalysisTitle: 'AI 日志分析',
     logAnalysisDescription: '把日志片段发给 AI 模型分析根因',
     logExcerpt: '日志片段（最近 {lines} 行 / {count} 字符）',
+    // 「发出去多少」是读者的决定：日志里有敏感内容时想少发，找三小时前那次
+    // OOMKilled 时想多发。
+    excerptSizeLabel: '选择发给模型的日志行数',
     aiAnalyze: 'AI 分析',
     analyzing: 'AI 正在分析…',
     analyze: '分析',
     stop: '停止',
+    retry: '重试',
     // 面板开着时换了集群/命名空间：快照是按旧范围取的，还照着它提问就是
     // 拿旧证据回答新范围。所以停掉提交，并说清为什么停。
     scopeStale: '集群或命名空间已切换，这份上下文已经失效。重新打开面板再问。',
@@ -653,6 +688,22 @@ export default {
     banner: '你已离线，屏幕上是断网前的数据',
     bannerSeconds: '{seconds} 秒前',
     bannerMinutes: '{minutes} 分钟前',
+  },
+  // 「屏幕上的数据有多旧」——列表页断网后以前什么都不说，读者会把自己看到的
+  // 那一版当成现在的真相（总览页早就有这句话）。
+  stale: {
+    seconds: '数据更新于 {seconds} 秒前',
+    minutes: '数据更新于 {minutes} 分钟前',
+    refreshFailed: '刷新失败，屏幕上是上一次的数据',
+  },
+  // 渲染出错（error boundary 接住）时的降级界面。
+  // 「出错了」三个字不够：读者要知道自己能做什么 —— 重新载入，或者点侧栏离开。
+  fatal: {
+    title: '这个页面出了点问题',
+    body: '这是界面的错误，不是集群的。重新载入通常能恢复。',
+    reload: '重新载入',
+    navStillWorks: '侧边栏还能用，可以先去看别的页面。',
+    unhandled: '后台有一个操作没完成。界面其余部分不受影响。',
   },
   cluster: {
     select: '选择集群',
@@ -768,10 +819,18 @@ export default {
     localTime: '本地时间 {tz}',
     localTimeHint: '时间列显示的是本机时区的时间',
     windowFull: '窗口只装最近 {lines} 行',
-    loadEarlier: '加载更早',
+    // ponytail: 写清会拉多少。
+    //
+    // 这个动作把回填窗口从 500 行放大到后端上限 5000 行，而且**只给一次**
+    // —— 再点没有更多可拿，按钮直接消失。读者点下去之前不知道它要拉 10 倍
+    // 的数据（内网 apiserver 也会真的去读那 5000 行），所以写进按钮里。
+    loadEarlier: '加载更早（最多 5000 行）',
     live: '实时',
     paused: '已暂停',
     disconnected: '连接已断开',
+    // 403：既不是暂停也不是断开。重试不会授予权限，而「连接已断开」会把
+    // 读者引去查网络 —— 方向是错的。
+    denied: '没有权限读取',
     scrollHint: '滚动到底部查看最新',
     autoFollow: '自动跟随',
     help: {

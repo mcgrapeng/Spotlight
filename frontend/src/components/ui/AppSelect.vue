@@ -119,9 +119,16 @@ function pick(o: AppSelectOption) {
                 aria-hidden="true"
               />
               <span class="truncate flex-1">{{ o.label }}</span>
+              <!--
+                hint 有两种来源：本地化的一句（「当前」/「Current」）和 K8s 的
+                原样状态值（`Terminating`）。用 `label-caps`：英文界面下两者
+                都是大写 + 宽字距；中文界面下两者都不加 —— 前者是因为 CJK
+                没有大小写且不需要字距，后者是因为 `Terminating` 本身就是
+                kubectl 的原样拼写，不需要再转换。
+              -->
               <span
                 v-if="o.hint"
-                class="text-xs uppercase tracking-wide text-muted-foreground"
+                class="text-xs label-caps text-muted-foreground"
               >{{ o.hint }}</span>
             </CommandItem>
           </CommandGroup>

@@ -6,6 +6,7 @@
 import { createI18n } from 'vue-i18n'
 import type { I18n } from 'vue-i18n'
 import { STORAGE_KEYS } from '@/storage-keys'
+import { readItem, writeItem } from '@/lib/safeStorage'
 import { setDayjsLocale } from '@/utils/dayjs'
 import { setLocaleGetter } from '@/lib/utils'
 import { isLocale, type Locale } from './types'
@@ -49,12 +50,17 @@ export function normalizeLocale(raw: string | null): Locale | null {
   return raw.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
 }
 
+/**
+ * 在 `app.use(i18n)` 之前跑（`main.ts` 顶层的 `getI18n()`），所以
+ * `localStorage` 被禁用时 `getItem` 抛的那一下没有界面可以接住 —— 整个
+ * 应用不会挂载。走 `safeStorage`，读不到就按浏览器语言走。
+ */
 export function resolveInitialLocale(): Locale {
   // Exact-match only: we always persist a canonical locale, so anything else
   // is corrupt and must be discarded rather than leniently mapped.
-  const stored = localStorage.getItem(STORAGE_KEYS.appLocale)
+  const stored = readItem('local', STORAGE_KEYS.appLocale)
   if (isLocale(stored)) return stored
-  const fromBrowser = normalizeLocale(navigator.language)
+  const fromBrowser = normalizeLocale(typeof navigator === 'undefined' ? null : navigator.language)
   if (fromBrowser) return fromBrowser
   return 'zh-CN'
 }
@@ -85,6 +91,7 @@ setLocaleGetter(() => getI18n().global.locale.value)
 export async function setLocale(l: Locale): Promise<void> {
   const i18n = getI18n()
   i18n.global.locale.value = l
-  localStorage.setItem(STORAGE_KEYS.appLocale, l)
+  // 存失败（配额满 / 被禁用）不该阻止切语言 —— 界面已经切了。
+  writeItem('local', STORAGE_KEYS.appLocale, l)
   await setDayjsLocale(l)
 }

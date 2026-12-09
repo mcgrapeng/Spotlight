@@ -24,6 +24,11 @@ const clusterState: any = { activeCluster: 'demo-cluster', activeNamespace: '_al
 
 vi.mock('@/stores/cluster', () => ({ useClusterStore: () => clusterState }))
 
+// mount 只挂 i18n（不装 Pinia），而 DashboardView 读了 `useAiStore()`。
+vi.mock('@/stores/ai', () => ({
+  useAiStore: () => ({ open: false, openAsk: vi.fn(), openAnalyze: vi.fn(), close: vi.fn() }),
+}))
+
 vi.mock('@/api/endpoints', () => ({
   podsApi: { stats: vi.fn(async () => structuredClone(stats)) },
 }))

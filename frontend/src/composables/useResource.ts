@@ -1,12 +1,40 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { getI18n } from '@/i18n'
 import { readApiError } from '@/lib/apiError'
+import { readJson, writeJson } from '@/lib/safeStorage'
+import { useStaleNotice } from '@/composables/useStaleNotice'
+
+/** 本地快照的 TTL——和 usePodList 同一个取舍（比轮询周期短，过期就读不到）。 */
+const CACHE_TTL_MS = 30_000
+
+interface CacheEnvelope<T> {
+  value: T
+  ts: number
+}
 
 interface Options<T> {
   /** Reactive dependency to watch. When it changes, load() refires. */
   watch?: () => unknown
   /** Run synchronously before each load. If true, no fetch. */
   skip?: () => boolean
+  /**
+   * 本地快照的键（`cached:` 前缀由这里加）。给了就启用缓存。
+   *
+   * **可选，因为不是每个资源都适合缓存**：Pod 详情是单个对象，缓存它等于
+   * 在读者看的时候把旧对象当成现在的；收藏列表是写操作的结果，缓存它会让
+   * 读者看到自己刚删掉的那条。列表类的（事件、节点）才需要。
+   *
+   * 键里要带所有决定「这是哪份数据」的维度（集群 / 命名空间）—— 和
+   * `useCachedFetch` 的 `rekey` 同一个理由：键少了维度就会串。
+   */
+  cacheKey?: () => string
+  /**
+   * 缓存的这份数据「算不算有东西」。
+   *
+   * 列表页用它决定「屏幕上有数据」还是「空的」：空数组也要能 hydrate 出来
+   * （「集群里真的没有事件」是一个事实，断网时也应该看得见）。
+   */
+  hasData?: (v: T) => boolean
 }
 
 /**
@@ -42,6 +70,8 @@ export function useResource<T>(fetcher: () => Promise<T>, opts: Options<T> = {})
    */
   const errorStatus = ref<number | null>(null)
   const errorPermission = ref<string | null>(null)
+  /** 「屏幕上的数据有多旧」+ 上一次刷新为什么失败。 */
+  const stale = useStaleNotice()
 
   // Orders concurrent loads, same contract as useCachedFetch.load() and
   // usePodList.load(): a response (or a failure) from a superseded load must
@@ -51,6 +81,26 @@ export function useResource<T>(fetcher: () => Promise<T>, opts: Options<T> = {})
   // switching, or pod -> pod navigation where the first is still in the air.
   let seq = 0
   let alive = true
+
+  const hasData = opts.hasData ?? ((v: T) => v != null)
+
+  /**
+   * 从本地快照里先填上。
+   *
+   * 只在屏幕上还没有数据时填：已经有就保留它（那正是避免闪屏的那条规则），
+   * 网络回来后自然覆盖。读不到 / 过期都不是错误 —— 当作没缓存。
+   */
+  function hydrate(): boolean {
+    if (!opts.cacheKey) return false
+    const env = readJson<CacheEnvelope<T> | null>('local', `cached:${opts.cacheKey()}`, null)
+    if (!env || typeof env.ts !== 'number') return false
+    if (Date.now() - env.ts > CACHE_TTL_MS) return false
+    if (env.value === undefined || env.value === null) return false
+    if (data.value !== null && hasData(data.value)) return false
+    data.value = env.value
+    stale.markLoadedAt(env.ts)
+    return true
+  }
 
   async function load() {
     // Claim a generation BEFORE the skip check. Bailing out without claiming
@@ -73,10 +123,18 @@ export function useResource<T>(fetcher: () => Promise<T>, opts: Options<T> = {})
     error.value = null
     errorStatus.value = null
     errorPermission.value = null
+    // 先把本地快照填上：断网 / apiserver 抖一下时，屏幕上至少是上一版而不是
+    // 一片空白。已经有数据时 `hydrate()` 什么都不做（保留旧数据，避免闪屏）。
+    hydrate()
     try {
       const value = await fetcher()
       if (!alive || mySeq !== seq) return
       data.value = value
+      stale.markLoaded()
+      if (opts.cacheKey) {
+        // 写失败（配额满）不报错：缓存只是加速，不是正确性的前提。
+        writeJson('local', `cached:${opts.cacheKey()}`, { value, ts: Date.now() })
+      }
     } catch (e: any) {
       if (!alive || mySeq !== seq) return
       // ponytail: 只用后端给的 detail，不用 axios 的原始英文。
@@ -92,6 +150,9 @@ export function useResource<T>(fetcher: () => Promise<T>, opts: Options<T> = {})
       errorPermission.value = permission
       error.value = message
         ?? (status ? `HTTP ${status}` : network ? t('state.networkError') : t('state.error'))
+      // 屏幕上还有数据时不换成错误页 —— 旧数据仍然有价值，只需要标清它有多
+      // 旧。视图层靠 `error && !hasData` 决定要不要整页换成错误页。
+      if (data.value !== null && hasData(data.value)) stale.markFailed(error.value)
     } finally {
       if (mySeq === seq) loading.value = false
     }
@@ -104,10 +165,15 @@ export function useResource<T>(fetcher: () => Promise<T>, opts: Options<T> = {})
   // second one sets `loading = true` after the first already populated
   // `data`, the panel flips to its skeleton and back. On a real cluster,
   // where the request takes ~1s, that is a visible flash.
-  if (opts.watch) watch(opts.watch, load, { immediate: true })
-  else onMounted(load)
+  // 换了一个范围：旧时间戳不属于新范围（「更新于 3 分钟前」说的是上一份数据）。
+  if (opts.watch) {
+    watch(opts.watch, () => { stale.reset(); void load() }, { immediate: true })
+  } else {
+    stale.reset()
+    onMounted(load)
+  }
 
   onBeforeUnmount(() => { alive = false })
 
-  return { data, loading, error, errorStatus, errorPermission, reload: load }
+  return { data, loading, error, errorStatus, errorPermission, stale, reload: load }
 }

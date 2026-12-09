@@ -1,13 +1,19 @@
 import { computed, ref, watch } from 'vue'
 import { STORAGE_KEYS } from '@/storage-keys'
+import { readItem, writeItem } from '@/lib/safeStorage'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 const STORAGE_KEY = STORAGE_KEYS.appThemeMode
 
+/**
+ * 在**模块作用域**里跑（`const mode = ref(readStored())`），也就是
+ * `main.ts` 的 `app.mount()` 之前。存储被禁用时 `localStorage.getItem`
+ * 本身会抛 —— 那一抛就没有界面了，连「出错了」都画不出来。所以走
+ * `safeStorage`：读不到就按「跟随系统」处理。
+ */
 function readStored(): ThemeMode {
-  if (typeof localStorage === 'undefined') return 'system'
-  const v = localStorage.getItem(STORAGE_KEY)
+  const v = readItem('local', STORAGE_KEY)
   return v === 'light' || v === 'dark' || v === 'system' ? v : 'system'
 }
 
@@ -39,7 +45,7 @@ if (typeof matchMedia !== 'undefined') {
 }
 
 watch(mode, (m) => {
-  if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, m)
+  writeItem('local', STORAGE_KEY, m)
   apply()
 })
 

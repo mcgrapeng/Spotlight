@@ -1,5 +1,6 @@
 import { ref, type Ref } from 'vue'
 import { readApiError } from '@/lib/apiError'
+import { readJson, writeJson } from '@/lib/safeStorage'
 
 interface CacheEnvelope<T> {
   value: T
@@ -78,23 +79,16 @@ function storageKey(key: string): string {
 }
 
 function readCache<T>(key: string, ttl: number): T | null {
-  try {
-    const raw = localStorage.getItem(storageKey(key))
-    if (!raw) return null
-    const env = JSON.parse(raw) as CacheEnvelope<T>
-    if (Date.now() - env.ts > ttl) return null
-    return env.value
-  } catch {
-    return null
-  }
+  // 缓存读不到 = 当作没有缓存（重新拉一次），不是错误。
+  const env = readJson<CacheEnvelope<T> | null>('local', storageKey(key), null)
+  if (!env || typeof env.ts !== 'number') return null
+  if (Date.now() - env.ts > ttl) return null
+  return env.value
 }
 
 function writeCache<T>(key: string, value: T, ts: number): void {
-  try {
-    localStorage.setItem(storageKey(key), JSON.stringify({ value, ts }))
-  } catch {
-    /* quota or disabled */
-  }
+  // 写失败（配额满）不报错：缓存只是加速，不是正确性的前提。
+  writeJson('local', storageKey(key), { value, ts })
 }
 
 export function useCachedFetch<T>(opts: CachedFetchOptions<T>): CachedFetchHandle<T> {

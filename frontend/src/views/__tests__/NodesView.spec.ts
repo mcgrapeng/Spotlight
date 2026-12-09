@@ -1,12 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { mount, RouterLinkStub, flushPromises } from '@vue/test-utils'
+
+// 筛选（状态 / 搜索词）进 URL，而 `statusFilter` / `searchQuery` 是读
+// `route.query` 的 computed —— 所以 route 必须是 reactive，且 `replace` 必须
+// 真的写回代理。写原始对象或只记录调用，都会让读者自己选的状态对组件不可见
+// （EventsView 的 spec 踩过同一个坑）。
+const routeState: { query: Record<string, string>; path: string } = { query: {}, path: '/nodes' }
+const routeRef = reactive(routeState)
+function writeBack(arg: { query: Record<string, string> }) {
+  for (const k of Object.keys(routeRef.query)) {
+    if (!(k in arg.query)) delete routeRef.query[k]
+  }
+  Object.assign(routeRef.query, arg.query)
+}
+const routerReplace = vi.fn(writeBack)
 
 vi.mock('vue-router', async (orig) => {
   const actual = await orig<typeof import('vue-router')>()
   return {
     ...actual,
-    useRoute: () => ({ query: {}, path: '/nodes' }),
-    useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+    useRoute: () => routeRef,
+    useRouter: () => ({ replace: routerReplace, push: vi.fn() }),
   }
 })
 
@@ -30,6 +45,8 @@ const i18n = getI18n()
 beforeEach(() => {
   i18n.global.locale.value = 'zh-CN'
   vi.clearAllMocks()
+  routerReplace.mockImplementation(writeBack)
+  for (const k of Object.keys(routeRef.query)) delete routeRef.query[k]
   localStorage.clear()
 })
 
@@ -172,5 +189,147 @@ describe('NodesView permission denial', () => {
     expect(wrapper.text()).not.toContain('没有权限查看节点')
     const retry = wrapper.findAll('button').find((b) => b.text().includes('重试'))
     expect(retry).toBeTruthy()
+  })
+})
+
+/**
+ * 这一页以前一个筛选器都没有。
+ *
+ * 50 个节点的集群里找那个 NotReady 的只能滚 —— 而顶部那张卡已经写着
+ * 「2 个未就绪」，却没有任何动作能直接看到它们。
+ */
+describe('NodesView 筛选', () => {
+  const node = (over: Record<string, unknown> = {}) => ({
+    name: 'n1', status: 'Ready', roles: ['worker'], kubelet_version: 'v1.30',
+    os_image: 'Ubuntu 22.04', age: '1d', pod_count: 2,
+    cpu_allocatable: '1', cpu_capacity: '2',
+    memory_allocatable: '1Gi', memory_capacity: '2Gi',
+    ...over,
+  })
+
+  const NODES = [
+    node({ name: 'control-plane-01', roles: ['control-plane'] }),
+    node({ name: 'worker-01' }),
+    node({ name: 'worker-02', status: 'NotReady' }),
+  ]
+
+  async function mountWith(nodes: any[]) {
+    const { nodesApi } = await import('@/api/endpoints')
+    ;(nodesApi.list as any).mockResolvedValue(nodes)
+    const w = mount(NodesView, { global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n] } })
+    await flushPromises()
+    return w
+  }
+
+  const cardNames = (w: Awaited<ReturnType<typeof mountWith>>) =>
+    w.findAll('h2').map((h) => h.text())
+
+  const chip = (w: Awaited<ReturnType<typeof mountWith>>, text: string) =>
+    w.findAll('button[aria-pressed]').find((b) => b.text().includes(text))
+
+  it('shows only the not-ready nodes when asked', async () => {
+    const w = await mountWith(NODES)
+    await chip(w, '未就绪')!.trigger('click')
+    await flushPromises()
+    expect(cardNames(w)).toEqual(['worker-02'])
+  })
+
+  it('shows only the ready nodes when asked', async () => {
+    const w = await mountWith(NODES)
+    await chip(w, '就绪')!.trigger('click')
+    await flushPromises()
+    expect(cardNames(w).sort()).toEqual(['control-plane-01', 'worker-01'])
+  })
+
+  it('keeps the top stat cards describing the whole cluster', async () => {
+    // 筛选只决定「卡片区显示哪几个」—— 顶部那三张卡必须继续说集群的事实，
+    // 否则「筛出 2 个」会被读成「集群只有 2 个节点」。
+    const w = await mountWith(NODES)
+    await chip(w, '未就绪')!.trigger('click')
+    await flushPromises()
+    // 节点总数 3, 就绪 2 —— 不是筛选后的 1 / 0。
+    const stats = w.findAll('h2').length
+    expect(stats).toBe(1)
+    expect(w.text()).toContain('3 个节点')
+  })
+
+  it('finds a node by name', async () => {
+    const w = await mountWith(NODES)
+    await w.find('input[aria-label="搜索节点"]').setValue('worker-01')
+    await flushPromises()
+    expect(cardNames(w)).toEqual(['worker-01'])
+  })
+
+  it('finds a node by role', async () => {
+    const w = await mountWith(NODES)
+    await w.find('input[aria-label="搜索节点"]').setValue('control-plane')
+    await flushPromises()
+    expect(cardNames(w)).toEqual(['control-plane-01'])
+  })
+
+  it('combines search with the status filter', async () => {
+    const w = await mountWith(NODES)
+    await chip(w, '未就绪')!.trigger('click')
+    await w.find('input[aria-label="搜索节点"]').setValue('worker')
+    await flushPromises()
+    expect(cardNames(w)).toEqual(['worker-02'])
+  })
+
+  it('counts the chips within the search, not the whole cluster', async () => {
+    // 芯片的整个作用是「点了会看到几行」：搜 worker 时「未就绪 2」说的是整个
+    // 集群，而点了它只有 1 行。
+    const w = await mountWith(NODES)
+    await w.find('input[aria-label="搜索节点"]').setValue('worker')
+    await flushPromises()
+    expect(chip(w, '全部')!.text().replace(/\D/g, '')).toBe('2')
+    expect(chip(w, '未就绪')!.text().replace(/\D/g, '')).toBe('1')
+  })
+
+  it('says "no match", not "this cluster has no nodes"', async () => {
+    const w = await mountWith(NODES)
+    await w.find('input[aria-label="搜索节点"]').setValue('zzz-nothing')
+    await flushPromises()
+    expect(w.text()).toContain('没有匹配的节点')
+    expect(w.text()).not.toContain('当前集群尚未注册任何 Node')
+  })
+
+  it('offers a way out of the filtered empty state', async () => {
+    const w = await mountWith(NODES)
+    await w.find('input[aria-label="搜索节点"]').setValue('zzz-nothing')
+    await flushPromises()
+    const clear = w.findAll('button').find((b) => b.text().includes('清空筛选'))
+    expect(clear, '找不到清空筛选按钮').toBeTruthy()
+    await clear!.trigger('click')
+    await flushPromises()
+    expect(cardNames(w).length).toBe(3)
+  })
+
+  it('writes the status filter into the URL', async () => {
+    const w = await mountWith(NODES)
+    await chip(w, '未就绪')!.trigger('click')
+    await flushPromises()
+    const arg = routerReplace.mock.calls.at(-1)![0] as { query: Record<string, string> }
+    expect(arg.query.status).toBe('notready')
+  })
+
+  it('obeys ?status=notready from a deep link', async () => {
+    routeRef.query.status = 'notready'
+    const w = await mountWith(NODES)
+    expect(cardNames(w)).toEqual(['worker-02'])
+  })
+
+  it('ignores a nonsense status in the URL', async () => {
+    routeRef.query.status = 'banana'
+    const w = await mountWith(NODES)
+    expect(cardNames(w).length).toBe(3)
+  })
+
+  it('hides the filter bar when the list is not readable', async () => {
+    // 每个计数都从一份没读到的数据算出来。
+    const { nodesApi } = await import('@/api/endpoints')
+    ;(nodesApi.list as any).mockRejectedValue({ response: { status: 403 } })
+    const w = mount(NodesView, { global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n] } })
+    await flushPromises()
+    expect(w.find('input[aria-label="搜索节点"]').exists()).toBe(false)
   })
 })

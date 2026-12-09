@@ -12,6 +12,11 @@ const i18n = getI18n()
 beforeEach(() => {
   // The singleton outlives each test; rewind so `mount` is order-independent.
   i18n.global.locale.value = 'zh-CN'
+  // 面板现在把筛选（级别 / 未识别 / 容器）存在 sessionStorage（见 LogViewer
+  // 的「筛选持久化」）。而「counts each row within the other row's filter」
+  // 那个用例会点 ERROR+ 芯片 —— 不清的话它写下的 `minSeverity: 3` 会被后面
+  // 两个用例读到，而那两个用例断言的是「没有筛选」时的行数。
+  sessionStorage.clear()
 })
 
 function line(severity: LogLineOut['severity'], content = `msg-${severity}`, container = 'main'): LogLineOut {
@@ -672,5 +677,194 @@ describe('LogViewer failure state', () => {
     })
     expect(wrapper.find('[role="alert"]').text()).toContain('sidecar 容器读取失败')
     expect(wrapper.text()).toContain('still streaming')
+  })
+
+  /**
+   * 折叠行里嵌着一个真实的 `<button>`（trace 竖条），而折叠行自己是
+   * `role="button"` + `@keydown.enter.prevent="toggleExpand"`。
+   *
+   * `@click.stop` 只拦 click，拦不住 keydown —— 键盘聚焦竖条按 Enter，事件
+   * 冒到外层，于是一次按键同时过滤 trace **并且**展开折叠组。
+   */
+  describe('keyboard on the trace bar inside a fold row', () => {
+    const TID = '11111111-2222-3333-4444-555555555555'
+
+    /** Three identical lines fold into one run, so the row is a fold row. */
+    function mountFoldWithTrace() {
+      return mount(LogViewer, {
+        props: {
+          lines: [
+            line('info', `span=${TID} ok`),
+            line('info', `span=${TID} ok`),
+            line('info', `span=${TID} ok`),
+          ],
+          unreadCount: 0,
+        },
+        global: { plugins: [i18n] },
+      })
+    }
+
+    it('Enter on the trace bar does NOT expand the fold', async () => {
+      const wrapper = mountFoldWithTrace()
+      const bar = wrapper.find(`button[aria-label="按 trace_id ${TID} 过滤"]`)
+      expect(bar.exists()).toBe(true)
+
+      await bar.trigger('keydown', { key: 'Enter' })
+
+      // The fold stayed collapsed: an expanded fold renders its extra rows and
+      // drops the ×N count.
+      const fold = wrapper.find('[role="button"][aria-expanded]')
+      expect(fold.attributes('aria-expanded')).toBe('false')
+    })
+
+    it('Space on the trace bar does not expand the fold either', async () => {
+      const wrapper = mountFoldWithTrace()
+      const bar = wrapper.find(`button[aria-label="按 trace_id ${TID} 过滤"]`)
+      await bar.trigger('keydown', { key: ' ' })
+      expect(wrapper.find('[role="button"][aria-expanded]').attributes('aria-expanded')).toBe('false')
+    })
+
+    it('Enter on the fold row itself still expands it', async () => {
+      // The guard must not have broken the row's own keyboard affordance.
+      const wrapper = mountFoldWithTrace()
+      await wrapper.find('[role="button"][aria-expanded]').trigger('keydown', { key: 'Enter' })
+      expect(wrapper.find('[role="button"][aria-expanded]').attributes('aria-expanded')).toBe('true')
+    })
+
+    it('clicking the trace bar still filters the trace', async () => {
+      // `stop()` on keydown must not have touched the click path.
+      const wrapper = mountFoldWithTrace()
+      await wrapper.find(`button[aria-label="按 trace_id ${TID} 过滤"]`).trigger('click')
+      const input = wrapper.find('input[aria-label="过滤日志"]')
+      expect((input.element as HTMLInputElement).value).toBe(`trace:${TID}`)
+    })
+  })
+
+  /**
+   * 搜索框的清除按钮以前是一个裸的 14px 图标，命中区就是图标本身。
+   * a11y 门禁量不到它 —— 夹具里没有搜索词，按钮从来不渲染。
+   */
+  describe('search clear button hit area', () => {
+    it('is a 24×24 box, not a bare 14px icon', async () => {
+      const wrapper = mount(LogViewer, {
+        props: { lines: makeLines(3), unreadCount: 0 },
+        global: { plugins: [i18n] },
+      })
+      const input = wrapper.find('input[aria-label="过滤日志"]')
+      await input.setValue('boom')
+      const clear = wrapper.find('button[aria-label="清除过滤"]')
+      expect(clear.exists()).toBe(true)
+      // size-6 = 24px. A bare icon would be 14×14.
+      expect(clear.classes()).toContain('size-6')
+    })
+
+    it('clears the search', async () => {
+      const wrapper = mount(LogViewer, {
+        props: { lines: makeLines(3), unreadCount: 0 },
+        global: { plugins: [i18n] },
+      })
+      const input = wrapper.find('input[aria-label="过滤日志"]')
+      await input.setValue('boom')
+      await wrapper.find('button[aria-label="清除过滤"]').trigger('click')
+      expect((input.element as HTMLInputElement).value).toBe('')
+    })
+  })
+})
+
+/**
+ * 筛选（级别 / 未识别 / 容器）要跨挂载存活。
+ *
+ * 以前它们完全不持久化：读者按 `e`（只看待处理）、选好容器、看了一屏 —— 切到
+ * 「事件」页签再切回来，或者关掉面板重开，全部归零。折行模式是持久化的
+ * （`appLogWrap`），而**决定屏幕上剩下哪些行**的那几个筛选不是。
+ */
+describe('LogViewer — 筛选持久化', () => {
+  // cluster / namespace / podName 都缺省为空串，所以键是 `…log-filter:::`。
+  const KEY = 'spotlight:log-filter:::'
+
+  function mountWith(lines: LogLineOut[], props: Record<string, unknown> = {}) {
+    return mount(LogViewer, {
+      props: { lines, unreadCount: 0, ...props },
+      global: { plugins: [i18n] },
+    })
+  }
+
+  it('keeps the severity filter across a remount', async () => {
+    const lines = [line('error', 'boom'), line('info', 'fine')]
+    const first = mountWith(lines)
+    const errChip = first.findAll('button[aria-pressed]').find((b) =>
+      b.text().toLowerCase().includes('error'),
+    )
+    await errChip!.trigger('click')
+    await first.vm.$nextTick()
+    expect(first.text()).not.toContain('fine')
+    first.unmount()
+
+    // Remount — same pod, same key.
+    const second = mountWith(lines)
+    expect(second.text()).toContain('boom')
+    expect(second.text()).not.toContain('fine')
+    second.unmount()
+  })
+
+  it('keeps the container filter across a remount', async () => {
+    // 内容里不能有会互相误匹配的短串（'a' 会命中 "sidecar"）。
+    const lines = [line('error', 'web-only-line', 'web'), line('error', 'sidecar-only-line', 'sidecar')]
+    const first = mountWith(lines, { containers: ['web', 'sidecar'] })
+    const sidecar = first.findAll('[role="group"] button').find((b) => b.text().includes('sidecar'))
+    await sidecar!.trigger('click')
+    await first.vm.$nextTick()
+    expect(first.text()).not.toContain('web-only-line')
+    first.unmount()
+
+    const second = mountWith(lines, { containers: ['web', 'sidecar'] })
+    expect(second.text()).toContain('sidecar-only-line')
+    expect(second.text()).not.toContain('web-only-line')
+    second.unmount()
+  })
+
+  it('removes the entry once every filter is back to default', async () => {
+    const lines = [line('error', 'boom'), line('info', 'fine')]
+    const first = mountWith(lines)
+    const errChip = first.findAll('button[aria-pressed]').find((b) =>
+      b.text().toLowerCase().includes('error'),
+    )
+    await errChip!.trigger('click')
+    await first.vm.$nextTick()
+    expect(sessionStorage.getItem(KEY)).not.toBeNull()
+
+    // Back to 全部.
+    const all = first.findAll('button[aria-pressed]').find((b) => b.text().includes('全部'))
+    await all!.trigger('click')
+    await first.vm.$nextTick()
+    expect(sessionStorage.getItem(KEY)).toBeNull()
+    first.unmount()
+  })
+
+  it('does not write the search term into the filter entry', async () => {
+    // 搜索词每次都不同，而 `appLogSearchHistory` 已经管了「最近搜过什么」。
+    // 把打到一半的词存下来，会让输入框显得记得读者的半句话。
+    const w = mountWith([line('info', 'hello world')])
+    await w.find('input[aria-label="过滤日志"]').setValue('hel')
+    await flushSearch(w)
+    expect(sessionStorage.getItem(KEY)).toBeNull()
+    w.unmount()
+  })
+
+  it('ignores a stored value that is not the shape it wrote', async () => {
+    sessionStorage.setItem(KEY, JSON.stringify({ minSeverity: 'lots', unknownOnly: 7, container: 42 }))
+    const w = mountWith([line('error', 'boom'), line('info', 'fine')])
+    // Nothing was applied: both lines are on screen.
+    expect(w.text()).toContain('boom')
+    expect(w.text()).toContain('fine')
+    w.unmount()
+  })
+
+  it('drops a stored container that this pod no longer has', async () => {
+    sessionStorage.setItem(KEY, JSON.stringify({ minSeverity: 0, unknownOnly: false, container: 'gone' }))
+    const w = mountWith([line('error', 'still-here', 'web')], { containers: ['web'] })
+    // The selection was dropped, so every line is shown rather than none.
+    expect(w.text()).toContain('still-here')
+    w.unmount()
   })
 })

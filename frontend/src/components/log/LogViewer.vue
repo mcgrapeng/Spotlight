@@ -18,9 +18,18 @@ import { chipClasses } from '@/lib/chip'
 import { useLogFilters } from '@/composables/useLogFilters'
 import { useLogSeverityCounts, SEVERITY_FILTER_CHIPS, cumulativeSeverityCounts } from '@/composables/useLogSeverityCounts'
 import { useLogKeyboardShortcuts } from '@/composables/useLogKeyboardShortcuts'
+import { useDebouncer } from '@/composables/useDebouncer'
 import { ansiToHtml, getAnsiFor } from '@/utils/ansiToHtml'
 import { stripAnsi } from '@/domain/services/logFormat'
+import { canRetry, logStreamState } from '@/domain/services/logStreamState'
+import { haptic } from '@/domain/services/haptics'
+import {
+  nextRowControl,
+  rowTabIndexes,
+  type RowControl,
+} from '@/domain/services/logRoving'
 import { STORAGE_KEYS } from '@/storage-keys'
+import { readJson, readItem, removeItem, writeItem, writeJson } from '@/lib/safeStorage'
 import type { LogLineOut } from '@/api/types'
 
 const props = withDefaults(defineProps<{
@@ -70,6 +79,23 @@ const emit = defineEmits<{
   'load-earlier': []
 }>()
 
+/**
+ * 流的状态 —— 状态栏、工具栏、空态都读这一个值。
+ *
+ * 以前这三处各写一遍 `v-if` / `v-else-if` / `v-else` 的顺序，而顺序就是
+ * 语义：错一处，同一块面板就会同时说「实时」和「连接已断开」。现在顺序在
+ * `logStreamState()` 里，三处都是它的读者。
+ */
+const streamState = computed(() =>
+  logStreamState({
+    streaming: props.streaming ?? false,
+    error: props.error ?? null,
+    errorPermission: props.errorPermission ?? null,
+  }),
+)
+/** 「重试」只在流真的断了时有意义；权限拒绝给它是骗人。 */
+const retryable = computed(() => canRetry(streamState.value))
+
 // `locale` is destructured so it can be listed in the row v-memo arrays below:
 // v-memo skips the whole row subtree when its deps are equal, and the rows now
 // carry translated chrome — without the locale they would keep the old language.
@@ -98,19 +124,22 @@ const search = ref('')
  * 合批周期对齐。
  */
 const appliedSearch = ref('')
-let searchApplyTimer: ReturnType<typeof setTimeout> | null = null
+/**
+ * 120ms 是 SSE flush 的合批周期（usePodLogs），两个合批周期对齐。
+ *
+ * maxWait：读者持续输入（拼音逐字、边想边打、按住退格）时每次按键都会重置
+ * trailing 窗口，纯 debounce 会让结果**永远不更新** —— 输入框里是新词，屏幕上
+ * 是旧结果。
+ */
+const searchDebouncer = useDebouncer({ wait: 120, maxWait: 600 })
 watch(search, (v) => {
-  if (searchApplyTimer) clearTimeout(searchApplyTimer)
   // 清空立即生效：读者按 X 是「现在就要全量」，等 120ms 只会像卡住了。
   if (v === '') {
+    searchDebouncer.cancel()
     appliedSearch.value = ''
-    searchApplyTimer = null
     return
   }
-  searchApplyTimer = setTimeout(() => {
-    searchApplyTimer = null
-    appliedSearch.value = v
-  }, 120)
+  searchDebouncer.schedule(() => { appliedSearch.value = v })
 })
 // `autoFollow` is owned by the parent (PodDetailView shares the same ref
 // with usePodLogs). We mirror it into a local ref so v-if / watchers can
@@ -131,7 +160,7 @@ watch(() => props.autoFollow, (v) => {
  * nowrap 是对的 —— 长行不折才能追 stack trace 的对齐。
  */
 function initialWrapMode(): 'wrap' | 'nowrap' {
-  const stored = localStorage.getItem(STORAGE_KEYS.appLogWrap)
+  const stored = readItem('local', STORAGE_KEYS.appLogWrap)
   if (stored === 'wrap' || stored === 'nowrap') return stored
   if (typeof window === 'undefined') return 'nowrap'
   return window.matchMedia('(max-width: 767px)').matches ? 'wrap' : 'nowrap'
@@ -139,7 +168,8 @@ function initialWrapMode(): 'wrap' | 'nowrap' {
 
 const wrapMode = ref<'wrap' | 'nowrap'>(initialWrapMode())
 watch(wrapMode, (m) => {
-  try { localStorage.setItem(STORAGE_KEYS.appLogWrap, m) } catch { /* quota / disabled */ }
+  // 写失败不影响已经生效的换行模式，只影响下次进页面。
+  writeItem('local', STORAGE_KEYS.appLogWrap, m)
   // Wrapped rows are a different height than unwrapped ones; every cached
   // measurement is now wrong, so drop it and let the averages re-seed.
   groupHeights.clear()
@@ -189,33 +219,24 @@ interface ScrollMemory {
 function saveScrollMemory(): void {
   const el = scrollEl.value
   if (!el) return
-  try {
-    const top = el.scrollTop
-    // At the top there is nothing to come back to: the newest line is the
-    // position, and the follower owns it.
-    if (top <= FOLLOW_EPSILON) {
-      sessionStorage.removeItem(scrollMemoryKey.value)
-      return
-    }
-    const idx = indexAt(top)
-    const g = groups.value[idx]
-    if (!g) return
-    sessionStorage.setItem(
-      scrollMemoryKey.value,
-      JSON.stringify({ key: g.key, offset: top - (offsetsBuf[idx] ?? 0) }),
-    )
-  } catch { /* quota / disabled */ }
+  // At the top there is nothing to come back to: the newest line is the
+  // position, and the follower owns it.
+  if (el.scrollTop <= FOLLOW_EPSILON) {
+    removeItem('session', scrollMemoryKey.value)
+    return
+  }
+  const idx = indexAt(el.scrollTop)
+  const g = groups.value[idx]
+  if (!g) return
+  // 写失败就丢掉这一帧的记忆 —— 读位置的代价是下一次挂载回到顶部，
+  // 而不是把它写坏。
+  writeJson('session', scrollMemoryKey.value, { key: g.key, offset: el.scrollTop - (offsetsBuf[idx] ?? 0) })
 }
 
 function readScrollMemory(): ScrollMemory | null {
-  try {
-    const raw = sessionStorage.getItem(scrollMemoryKey.value)
-    if (!raw) return null
-    const m = JSON.parse(raw) as ScrollMemory
-    if (typeof m?.key !== 'string' || typeof m?.offset !== 'number') return null
-    return m
-  } catch { /* quota / disabled */ }
-  return null
+  const m = readJson<Partial<ScrollMemory> | null>('session', scrollMemoryKey.value, null)
+  if (typeof m?.key !== 'string' || typeof m?.offset !== 'number') return null
+  return m as ScrollMemory
 }
 
 /** Put the reader back on the group they left, at the same distance into it. */
@@ -432,9 +453,22 @@ const groups = computed<Group[]>(() =>
  *
  * 写成函数而不是模块级常量：下面 estSingle / estRun 在声明时就要读它，而
  * 那个时刻 document 可能还不存在（测试里根本没有 body）。
+ *
+ * **结果要缓存。** 这个函数在 `recomputeVirtualRange()` 里被调，而那个函数在
+ * `onScroll` 里**每帧**都跑 —— 于是每帧都 createElement + appendChild +
+ * getComputedStyle + remove，一次强制同步重排。值只依赖 root 字号（`text-xs`
+ * 的 line-height 是 1rem），所以按 root 字号缓存即可。
+ *
+ * 读 `documentElement` 的 fontSize 只是解析计算样式，不触发那个探针的布局。
  */
+let cachedLineHeight = 0
+let cachedLineHeightRoot = -1
+
 function lineHeight(): number {
   if (typeof document === 'undefined' || !document.body) return 22
+  const root = parseFloat(getComputedStyle(document.documentElement).fontSize)
+  const rootKey = Number.isFinite(root) ? root : -1
+  if (rootKey === cachedLineHeightRoot && cachedLineHeight > 0) return cachedLineHeight
   const probe = document.createElement('div')
   probe.className = 'text-xs'
   probe.style.cssText = 'position:absolute;visibility:hidden;height:auto;white-space:nowrap'
@@ -444,7 +478,10 @@ function lineHeight(): number {
   probe.remove()
   // 行盒高 = line-height + py-0.5（上下各 2px）。1rem 在 root=16 时是 16px，
   // 加上 4px 的 padding 得到 22。
-  return Number.isFinite(lh) && lh > 0 ? lh + 4 : 22
+  const measured = Number.isFinite(lh) && lh > 0 ? lh + 4 : 22
+  cachedLineHeight = measured
+  cachedLineHeightRoot = rootKey
+  return measured
 }
 const BUFFER = 8
 // How close to the top still counts as "following the tail". Everything
@@ -642,17 +679,26 @@ function jumpFromStrip(e: PointerEvent): void {
   )
 }
 
-let stripDragging = false
+/**
+ * 拖拽中。
+ *
+ * 以前是模块级 `let`，于是两件事会把它卡在 true：元素消失（`showStrip`
+ * 翻转成 false —— 内容变短到不需要滚动）而标志位留着；系统手势抢走指针
+ * 而没有 `pointerup`（iOS 三指滑动、下拉通知中心）。
+ *
+ * 现在是 ref（模板能看到），`lostpointercapture` 收尾，元素消失时清掉。
+ */
+const stripDragging = ref(false)
 function onStripPointerDown(e: PointerEvent): void {
-  stripDragging = true
+  stripDragging.value = true
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   jumpFromStrip(e)
 }
 function onStripPointerMove(e: PointerEvent): void {
-  if (stripDragging) jumpFromStrip(e)
+  if (stripDragging.value) jumpFromStrip(e)
 }
 function onStripPointerUp(): void {
-  stripDragging = false
+  stripDragging.value = false
 }
 
 function onStripKey(e: KeyboardEvent): void {
@@ -827,6 +873,12 @@ function captureAnchor(): Anchor | null {
 function applyAnchor(a: Anchor | null): void {
   const el = scrollEl.value
   if (!el || !a) return
+  // 读者发起的平滑滚动在飞：校正让路（见 markReaderScroll）。
+  //
+  // 不让路的话，j/k 的动画会被同一帧的测量校正掐在半路。代价是这一帧里
+  // 测量漂移不校正 —— 而滚动本来就在动，读者看不出几个像素的漂移。
+  // 飞行落地后（120ms 没有新 scroll 事件）校正照旧。
+  if (readerScrollInFlight()) return
   let next: number
   if (a.atBottom) {
     // The DOM's own bottom, not the model's. The spacers are the model,
@@ -841,7 +893,11 @@ function applyAnchor(a: Anchor | null): void {
   // 'instant' is required, not cosmetic. A smooth scroll would animate
   // towards the corrected position and read as the content sliding around
   // under the cursor, which is the very thing being corrected.
-  if (Math.abs(next - el.scrollTop) > 0.5) {
+  //
+  // 阈值从 0.5px 抬到 2px：亚像素级的漂移不值得发一次 scrollTo —— 而每次
+  // scrollTo 都会触发 onScroll -> 又一轮 settle，0.5px 的阈值让校正和测量
+  // 互相喂。2px 在 22px 的行高里读不出来。
+  if (Math.abs(next - el.scrollTop) > 2) {
     anchorAppliedAt = next
     el.scrollTo({ top: next, behavior: 'instant' as ScrollBehavior })
   }
@@ -879,6 +935,11 @@ let pendingRestore: { idx: number; offset: number } | null = null
 // scroll event fires for two reasons: the reader moved, or the content
 // changed size under them. Only the first ends the follow.
 let lastScrollTop = 0
+/**
+ * 上一帧是不是在边界上 —— 触觉反馈的边沿检测（见 onScroll 里为什么不能每帧震）。
+ */
+let wasAtTop = false
+let wasAtBottom = false
 // Where the anchor correction last put the reader. A scroll event at that
 // exact position is the correction's own echo, not the reader.
 let anchorAppliedAt = -1
@@ -933,6 +994,95 @@ function toggleExpand(key: string) {
   const s = new Set(expanded.value)
   if (s.has(key)) s.delete(key); else s.add(key)
   expanded.value = s
+}
+
+// === 行内 roving tabindex ===
+//
+// 实测（1440×900，49 个渲染组）：**98 个 Tab 停靠点** —— 每行两个（trace 竖条
+// + JSON 切换），读者要按 98 次 Tab 才到状态栏。
+//
+// 现在每行只有一个控件在 Tab 序里，行内用左右方向键移动（见 logRoving.ts）。
+// 「哪一个在 Tab 序里」是**状态**：读者走到 JSON，按 Tab 离开，再 Tab 回来落在
+// JSON，而不是被重置回 trace。
+//
+// 状态按行的身份记（`group.key`），不按 DOM 下标 —— 虚拟滚动会换掉 DOM，而
+// 行身份在 prepend / 裁剪下是稳定的（见 lineId）。
+const activeControl = ref<Record<string, RowControl>>({})
+
+/** 这一行有哪些控件（与模板里的 v-if 一一对应）。 */
+function rowControls(
+  hasTrace: boolean,
+  hasJson: boolean,
+  hasTruncate: boolean,
+): RowControl[] {
+  const out: RowControl[] = []
+  if (hasTrace) out.push('trace')
+  if (hasJson) out.push('json')
+  if (hasTruncate) out.push('truncate')
+  return out
+}
+
+/** 单行 / 折叠行那一行的控件集合。 */
+function groupRowControls(g: Group): RowControl[] {
+  const first = g.lines[0]
+  return rowControls(
+    !!first.traceId,
+    first.isJson,
+    plainLength(first.raw) > TRUNCATE_LIMIT,
+  )
+}
+
+/** 展开的折叠行里某一行的控件集合（没有 JSON 芯片 —— 那是组头的事）。 */
+function innerRowControls(line: DecoratedLine): RowControl[] {
+  return rowControls(!!line.traceId, false, plainLength(line.raw) > TRUNCATE_LIMIT)
+}
+
+/**
+ * 展开的折叠行里某一行的**身份**。
+ *
+ * 不能直接用 `group.key`：一个展开的折叠组里每一行都是自己的 roving 位置，
+ * 共用一个 key 的话所有行的 tabindex 会跟着同一份状态走 —— 而方向键是把焦点
+ * 移到**这一行**的下一个控件。
+ */
+function innerRowKey(groupKey: string, line: DecoratedLine): string {
+  return `${groupKey} ${lineId(line.raw)}`
+}
+
+/**
+ * 这一行某个控件的 tabindex。
+ *
+ * 模板里三处（单行组 / 折叠行 / 展开的折叠行内）都读它，所以三处不会各算
+ * 一遍而对不上。
+ */
+function tabIndexFor(
+  groupKey: string,
+  control: RowControl,
+  present: readonly RowControl[],
+): number {
+  return rowTabIndexes(present, activeControl.value[groupKey] ?? null)[control]
+}
+
+/**
+ * 行内左右方向键。
+ *
+ * 走到头就停（不循环）：行内至多三个控件，循环会让读者分不清方向。
+ * 找到了就把焦点移过去，并记住“这一行现在停在谁上”。
+ */
+function onRowControlKeydown(
+  e: KeyboardEvent,
+  groupKey: string,
+  control: RowControl,
+  present: readonly RowControl[],
+): void {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+  const next = nextRowControl(present, control, e.key === 'ArrowRight' ? 1 : -1)
+  if (next === null) return
+  e.preventDefault()
+  e.stopPropagation()
+  activeControl.value = { ...activeControl.value, [groupKey]: next }
+  const row = (e.currentTarget as HTMLElement).closest('[data-gkey]')
+  const target = row?.querySelector<HTMLElement>(`[data-row-control="${next}"]`)
+  target?.focus()
 }
 
 // === Severity counts (4 aggregated buckets) ===
@@ -1002,6 +1152,94 @@ watch(availableContainers, (cs) => {
   }
 })
 
+// ── 筛选持久化 ────────────────────────────────────────────────────────────
+//
+// 级别档位 / 未识别 / 容器以前完全不持久化：读者按 `e`（只看待处理）、选好
+// 容器、看了一屏 —— 切到「事件」页签再切回来，或者关掉面板重开，全部归零。
+// 折行模式是持久化的（`appLogWrap`），而**决定屏幕上剩下哪些行**的那几个
+// 筛选不是。
+//
+// 写在这里（而不是各自声明的地方）是因为三个 ref 分在两个地方声明，而它们
+// 是同一份状态的三个字段 —— 一份读写比三处各写一遍不容易漏。
+//
+// 搜索词故意不在里面：它每次都不同（`appLogSearchHistory` 已经管了「最近搜过
+// 什么」），而把打到一半的词存下来会让输入框显得记得读者的半句话。
+const filterStorageKey = computed(() =>
+  STORAGE_KEYS.sessionLogFilter(props.cluster ?? '', props.namespace, props.podName),
+)
+
+interface StoredFilters {
+  minSeverity?: number
+  unknownOnly?: boolean
+  container?: string | null
+}
+
+/** 读回来的值必须逐一校验：sessionStorage 里的东西可能是上一版写的。 */
+function restoreFilters(): void {
+  const m = readJson<Partial<StoredFilters> | null>('session', filterStorageKey.value, null)
+  if (!m) return
+  if (typeof m.minSeverity === 'number' && Number.isInteger(m.minSeverity) && m.minSeverity >= 0) {
+    minSeverity.value = m.minSeverity
+  }
+  if (typeof m.unknownOnly === 'boolean') unknownOnly.value = m.unknownOnly
+  if (typeof m.container === 'string') selectedContainer.value = m.container
+  dropUnavailableContainer()
+}
+
+/**
+ * 选中的容器不在可用列表里就丢掉。
+ *
+ * `watch(availableContainers)` 已经做了这件事，但它只在列表**变化**时跑 ——
+ * 而 `restoreFilters()` 写的是一个当时还不存在于列表里的值（props 里的
+ * containers 在 setup 期间已经是终值，watcher 不会为它再跑一次）。实测：
+ * 存了 `container: 'gone'` 之后挂载，面板显示「1 行被过滤掉」，读者回来看到
+ * 一个空面板，而不是他留下的那个筛选。
+ *
+ * 所以在两处都调：watcher 管「运行中列表变了」，这里管「恢复的值现在就不
+ * 成立」。`availableContainers` 是 computed，同步可读。
+ */
+function dropUnavailableContainer(): void {
+  const sc = selectedContainer.value
+  if (sc && !availableContainers.value.includes(sc)) selectedContainer.value = null
+}
+
+// 挂载即读一次。watcher 只管「之后变了」，首次那份必须显式读 ——
+// 少了这一句，存下来的筛选在重新打开面板时完全不生效（实测：存了
+// `minSeverity: 3`，面板仍然两行都显示）。
+restoreFilters()
+
+/**
+ * 写回。`watch` 的 flush 默认是 pre —— 同一个 tick 内的多次修改只写一次。
+ *
+ * 写在 watcher 里而不是每次操作里：三个 ref 有六处写点（两个 toggle 函数、
+ * `clearAllFilters`、`e` 快捷键、容器芯片……），散着写必然漏一处。
+ */
+watch([minSeverity, unknownOnly, selectedContainer], ([sev, unknown, container]) => {
+  // 全是默认值就不存 —— 存了也只是让下一次多读一次。
+  if (sev === 0 && !unknown && !container) {
+    removeItem('session', filterStorageKey.value)
+    return
+  }
+  writeJson('session', filterStorageKey.value, { minSeverity: sev, unknownOnly: unknown, container })
+})
+
+/**
+ * 换了一个 Pod：旧 Pod 的筛选不属于新 Pod。
+ *
+ * `props.cluster` / `props.namespace` / `props.podName` 变了（父组件复用了
+ * 同一个 LogViewer 实例时），筛选必须回到新 Pod 自己存的那份。容器名在
+ * `watch(availableContainers)` 里已经清过，级别和「未识别」不会。
+ */
+watch(filterStorageKey, () => {
+  minSeverity.value = 0
+  unknownOnly.value = false
+  selectedContainer.value = null
+  restoreFilters()
+})
+// 列表变了也重新校验：恢复的值可能在这个 Pod 上成立、但容器在它运行期间被
+// 删掉了（Pod 重启拉起另一个镜像）。
+watch(availableContainers, dropUnavailableContainer)
+
 const displayedLines = computed(() => {
   let lines = decorated.value
   const sc = selectedContainer.value
@@ -1027,9 +1265,39 @@ function commandBehavior(): ScrollBehavior {
   return prefersReducedMotion.value ? 'instant' : 'smooth'
 }
 
+/**
+ * 读者发起的平滑滚动正在飞。
+ *
+ * **P1-16。** 以前 `j` / `k` 发一次 `behavior: 'smooth'`，而同一帧里 `settle()`
+ * 会量一次 DOM、把估算换成真值、偏移表整体移动 —— 然后 `applyAnchor` 发一次
+ * `behavior: 'instant'` 的 `scrollTo`，把那个平滑滚动掐在半路。读者看到的
+ * 是：按了 `j`，内容抖一下，停在一个不是他要去的地方。
+ *
+ * `applyAnchor` 里那段注释（「`instant` 是必须的，不是装饰」）说的是**校正**
+ * 必须 instant，这仍然成立；但它没分清「读者在飞」和「读者静止」两种情况。
+ * 所以给命令滚动开一个窗口：飞行期间校正让路，飞行结束后校正照旧。
+ *
+ * `performance.now()` 而不是固定时长的定时器：平滑滚动的时长由浏览器决定，
+ * 估不准；而它停的时候一定不再发 scroll 事件，所以“最后一次 scroll 事件之后
+ * 120ms 还没动”比任何固定时长都可靠。
+ */
+let readerScrollUntil = 0
+/** 读者命令的滚动多久没动静就算落地了。 */
+const READER_SCROLL_SETTLE_MS = 120
+
+function markReaderScroll(): void {
+  readerScrollUntil = performance.now() + READER_SCROLL_SETTLE_MS
+}
+
+/** True while a reader-commanded smooth scroll is still animating. */
+function readerScrollInFlight(): boolean {
+  return performance.now() < readerScrollUntil
+}
+
 function scrollToPosition(top: number, kind: 'command' | 'correction' = 'command'): void {
   const el = scrollEl.value
   if (!el) return
+  if (kind === 'command') markReaderScroll()
   el.scrollTo({
     top,
     behavior: kind === 'correction' ? ('instant' as ScrollBehavior) : commandBehavior(),
@@ -1084,6 +1352,9 @@ function onScroll() {
   if (!scrollEl.value) return
   const top = scrollEl.value.scrollTop
   syncViewMetrics()
+  // 平滑滚动每帧都发 scroll 事件 —— 把窗口往后推，动画就不会被中途截断。
+  // 只在**已经**有命令滚动在飞时推：读者自己的滚轮滚动不该关掉校正。
+  if (readerScrollInFlight()) markReaderScroll()
   // A pending restore is the position the reader was last at. As soon as
   // they move away from it, they have taken over and the restore stops
   // replaying.
@@ -1117,7 +1388,26 @@ function onScroll() {
   // one — and the reader is not yanked back to the tail.
   const corrected = anchorAppliedAt >= 0 && Math.abs(top - anchorAppliedAt) <= 1
   if (corrected) anchorAppliedAt = -1
+  // 先读旧值再赋值 —— 下面要拿它判断“这一帧是不是读者自己动的”。
+  const readerMoved = Math.abs(top - lastScrollTop) > 0.5
   lastScrollTop = top
+
+  // 滚到头了 —— 内容没有了，一次最轻的确认（和 iOS 滚到头的回弹同一个作用）。
+  //
+  // **必须是边沿触发**：`onScroll` 每帧都跑，每帧震一次就是持续嗡嗡声。
+  // 所以只在“上一帧不在边界、这一帧在”时震。
+  //
+  // **只在读者自己滚动时震。** 跟随尾巴的面板一直贴在底部，而每来一行新日志
+  // 内容就变高、scrollTop 被校正推上去 —— 那不是“滚到头了”，是尾巴长了一行。
+  // 不挡住的话，盯着一个活跃的 Pod 就是不停地震。
+  const atTop = top <= 0
+  const atBottom = distFromBottom <= 0
+  if (readerMoved && !corrected && ((atTop && !wasAtTop) || (atBottom && !wasAtBottom))) {
+    haptic('edge')
+  }
+  wasAtTop = atTop
+  wasAtBottom = atBottom
+
   if (distFromBottom <= FOLLOW_EPSILON) {
     // The reader is at the tail. From here on the tail-pin is theirs: the
     // tail grows under them and the correction carries them along with it.
@@ -1159,6 +1449,8 @@ function onScroll() {
 function toggleAutoFollow() {
   autoFollow.value = !autoFollow.value
   emit('update:autoFollow', autoFollow.value)
+  // 面板的工作方式变了（开始 / 停止跟尾巴）—— 一次轻敲确认（见 haptics.ts）。
+  haptic('toggle')
   if (autoFollow.value) {
     // The reader asked for the tail, so the tail-pin is theirs from here.
     readerAtTail = true
@@ -1235,11 +1527,41 @@ function groupHasError(g: Group): boolean {
  * A folded run shows only its first line, so a jump that lands on a fold
  * has to open it. Otherwise the command moves the reader to a row that
  * displays a count instead of the error they asked for.
+ *
+ * 跳转是 teleport，不是 smooth —— 和 `jumpFromStrip` 同一个理由。
+ *
+ * `scroll-behavior: auto`（面板自己那条 CSS）意味着程序化滚动不是动画，但
+ * `behavior: 'smooth'` 会被显式调用。问题在于 settle：`onScroll` 每帧捕获
+ * 锚点，而跳到从未渲染过的组时测量会把组的高从估算换成真值 —— 锚点校正
+ * （instant）于是在动画途中把读者拉回去，于是平滑滚动停在半路。
+ *
+ * 跨数千像素的日志里，“跳到下一个错误”要的就是「现在就到位」；而平滑滚
+ * 动在这里既慢又会被打断。
  */
 function revealGroup(g: Group, idx: number): void {
   flashFocus(g.key)
+  // 内容瞬移到了别处 —— 读者此刻正在重新定位自己，一次明确的落点确认。
+  // g / G / 点分布条 / 点「下一个」都走这里，所以这一处就够。
+  haptic('jump')
   const lineIdx = g.lines.findIndex(isErrorLine)
   const within = g.kind === 'run' && lineIdx > 0 ? lineIdx * estSingle : 0
+  /**
+   * 跳转目标留在视口顶**下面一行**，不贴顶。
+   *
+   * 贴顶（`offsetsBuf[idx]`）读起来像被裁掉了上半行：目标行紧挨着工具栏和
+   * 容器芯片那一排，而读者刚从一个完全不同的位置跳过来 —— 他需要一眼确认
+   * 「就是这一行」，而贴顶的那一行没有上下文。
+   *
+   * 一行上边距（`estSingle`）也给出了「上面还有内容」这个事实：贴顶时读者
+   * 分不清这是第一行还是中间某一行。
+   *
+   * `Math.max(0, …)`：第一组时不能滚到负数。
+   *
+   * **必须是函数，不是常量。** 折叠组被展开后偏移表会重建（`rebuildOffsets`），
+   * 所以展开那条路径上这个值只能在 nextTick 之后算 —— 提前算好的常量会落在
+   * 一个已经不存在的偏移上。
+   */
+  const targetFor = () => Math.max(0, (offsetsBuf[idx] ?? 0) + within - estSingle)
   if (g.kind === 'run' && !g.expanded) {
     const s = new Set(expanded.value)
     s.add(g.key)
@@ -1249,16 +1571,18 @@ function revealGroup(g: Group, idx: number): void {
     nextTick(() => {
       rebuildOffsets()
       recomputeVirtualRange()
-      scrollToPosition((offsetsBuf[idx] ?? 0) + within)
+      scrollToPosition(targetFor(), 'correction')
     })
     return
   }
-  scrollToPosition((offsetsBuf[idx] ?? 0) + within)
+  scrollToPosition(targetFor(), 'correction')
 }
 
 function jumpLine(dir: 1 | -1) {
   const el = scrollEl.value
   if (!el) return
+  // `scrollBy` 不走 scrollToPosition，所以自己标记（见 markReaderScroll）。
+  markReaderScroll()
   el.scrollBy({ top: dir * estSingle * 5, behavior: commandBehavior() })
 }
 function clearAll() {
@@ -1310,10 +1634,17 @@ onMounted(() => {
   // JSON panel expands, a web font swaps in. The observer catches those,
   // because a height the model has never seen is exactly the blind spot
   // that made the spacers lie.
-  resizeObserver = new ResizeObserver(() => {
-    syncViewMetrics()
-    scheduleSettle(captureAnchor())
-  })
+  //
+  // 特性检测：`new ResizeObserver` 在没有这个 API 的环境里是 ReferenceError，
+  // 而它跑在 onMounted 里 —— 那一抛会被 App.vue 的 onErrorCaptured 接住，
+  // 于是整个内容区（包括日志舞台）被换成错误页。没有它只是量不到高度变化，
+  // 面板仍然能用（onScroll 里仍然会量）。
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      syncViewMetrics()
+      scheduleSettle(captureAnchor())
+    })
+  }
   // Now that the scroller exists, the window can be computed properly.
   rebuildOffsets()
   syncViewMetrics()
@@ -1345,12 +1676,10 @@ onUnmounted(() => {
     clearTimeout(searchHistoryTimer)
     searchHistoryTimer = null
   }
-  // 同理：面板卸载后不应再把一个词写进 appliedSearch（没人会看到它，而
-  // 它会让下一次挂载时 filtered 算在旧词上）。
-  if (searchApplyTimer) {
-    clearTimeout(searchApplyTimer)
-    searchApplyTimer = null
-  }
+  // `appliedSearch` 的待定写入由 `useDebouncer` 的 onScopeDispose 丢弃 ——
+  // 面板卸载后不应再把一个词写进去（没人会看到它，而它会让下一次挂载时
+  // filtered 算在旧词上）。这里不再重复清一次：那属于隐式行为，写在这里会让
+  // 读代码的人以为定时器还归本组件管。
 })
 
 // === Visual helpers ===
@@ -1387,6 +1716,18 @@ function flashFocus(key: string): void {
   if (focusTimer) clearTimeout(focusTimer)
   focusTimer = setTimeout(() => { focusing.value = false }, 2600)
 }
+
+// 分布条消失了就一定不在拖拽：否则下一次 pointermove 会在一块不存在的条上
+// 触发跳转。
+//
+// **这个 watcher 必须放在 `focusKey` 之后。** `watch` 一个 computed 源时会
+// **立即读它一次**来登记依赖，而 `showStrip` → `severityStrip` → `focusKey`
+// —— `focusKey` 在本文件里晚 700 行才声明。放在上面就会在 setup 期间踩进
+// TDZ（实测：`ReferenceError: Cannot access 'focusKey' before initialization`，
+// 35 个用例全红）。和本文件里 `jsonCache` / `SEV_*` 那两处是同一个坑。
+watch(showStrip, (v) => {
+  if (!v) stripDragging.value = false
+})
 
 watch(groups, (gs) => {
   if (gs.length === 0) { focusKey.value = null; return }
@@ -1683,6 +2024,7 @@ function escapeRegex(s: string): string {
 
 function togglePause() {
   emit('update:streaming', !props.streaming)
+  haptic('toggle')
 }
 
 function setSeverity(rank: number) {
@@ -1703,7 +2045,10 @@ function clearSearch() {
 const RECENT_KEY = STORAGE_KEYS.appLogSearchHistory
 const MAX_RECENT = 10
 
-const recentSearches = ref<string[]>(JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'))
+// ponytail: 存的是 JSON 数组，而 `JSON.parse` 对半截字符串抛 SyntaxError ——
+// 这个赋值在组件 setup 里，没有 error boundary 的话那一抛就是整页空白。
+// `readJson` 解析失败按「没存过」处理。
+const recentSearches = ref<string[]>(readJson<string[]>('local', RECENT_KEY, []))
 // The overflow menu and the clear confirmation. Both live here because
 // "clear the screen" destroys what the reader is looking at, and the
 // overflow menu is where the action moved to.
@@ -1718,7 +2063,7 @@ watch(search, (v, old) => {
   searchHistoryTimer = setTimeout(() => {
     const next = [q, ...recentSearches.value.filter(s => s !== q)].slice(0, MAX_RECENT)
     recentSearches.value = next
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)) } catch { /* quota / disabled */ }
+    writeJson('local', RECENT_KEY, next)
   }, 1500)
 })
 
@@ -1740,7 +2085,7 @@ function applyRecent(q: string) {
 function clearRecent() {
   if (searchHistoryTimer) clearTimeout(searchHistoryTimer)
   recentSearches.value = []
-  try { localStorage.removeItem(RECENT_KEY) } catch { /* ignore */ }
+  removeItem('local', RECENT_KEY)
 }
 
 // === JSON auto-detect + pretty-print ===
@@ -1790,6 +2135,26 @@ function formatJsonLines(line: LogLineOut): JsonLineHtml[] {
   jsonLinesCache.set(line, out)
   return out
 }
+
+// ponytail: trace-id 竖条的 class —— 三处（单行 / 折叠行 / 展开的折叠行）
+// 原本各写一遍，改一处漏两处是必然的。
+//
+// **命中区必须是真实的盒子，不能靠伪元素撑。** 之前写的是 `w-1`（4px）加
+// `before:-right-5`：伪元素确实把可点区域拉到了 24px，但伪元素**不计入
+// `getBoundingClientRect`** —— 指针命中、读屏和自动化测试看到的都还是 4px，
+// 而那 20px 盖在左边 sticky 的时间戳列上，触屏上是在抢时间戳的点击。
+// 实测（1440×900，39 个渲染组）：`getBoundingClientRect()` = 4 × 24px。
+//
+// 现在拆成两层：外层 button 是 24px 宽的**透明真实盒子**（WCAG 2.5.8 的
+// 24×24 下限），内层 span 只负责那 4px 的视觉条与 hover/focus 加宽。
+//
+// 竖条自己是纯背景色，没有文字也没有边框，所以键盘用户看不到它在哪 ——
+// 加 `focus-visible` 环。聚焦时也加宽到 6px（`group-focus-visible:w-1.5`），
+// 和 hover 同一个反馈。
+const TRACE_HIT_CLASS =
+  'group absolute left-0 top-1/2 -translate-y-1/2 h-6 w-6 z-10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background'
+const TRACE_VISUAL_CLASS =
+  'absolute left-[3px] top-0 bottom-0 w-1 group-hover:w-1.5 group-focus-visible:w-1.5 opacity-50 dark:opacity-40 group-hover:opacity-100 group-focus-visible:opacity-100 transition-[width,opacity] ease-app dur-fast rounded-full'
 
 // ponytail: 1.2em = 2 monospace chars at our font; gradient draws a 1px line
 // at the right edge of each tile, visually marking indent boundaries without
@@ -1986,12 +2351,12 @@ const helpRows = computed(() => [
       role="group"
       :aria-label="t('log.containerFilterLabel')"
     >
-      <span class="text-xs text-muted-foreground uppercase tracking-wider shrink-0 mr-1">{{ t('log.container') }}</span>
+      <span class="text-xs text-muted-foreground label-caps shrink-0 mr-1">{{ t('log.container') }}</span>
       <button
         type="button"
         :aria-pressed="selectedContainer === null"
         :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast active:bg-muted/60',
+          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast active:bg-muted/60 touch-target',
           selectedContainer === null
             ? 'border-foreground bg-foreground text-background'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -1999,7 +2364,9 @@ const helpRows = computed(() => [
         @click="selectedContainer = null"
       >
         {{ t('log.containerAll') }}
-        <span class="tabular-nums opacity-80">{{ filtered.length.toLocaleString() }}</span>
+        <!-- 计数是次要信息，但不能用 opacity 降权（DESIGN.md：透明度会把对比度
+             一起拉下去）。层级靠字重：标签是按钮的 font-medium，计数是 normal。 -->
+        <span class="tabular-nums font-normal">{{ filtered.length.toLocaleString() }}</span>
       </button>
       <button
         v-for="c in availableContainers"
@@ -2016,7 +2383,7 @@ const helpRows = computed(() => [
         @click="selectedContainer = c"
       >
         {{ c }}
-        <span class="tabular-nums opacity-80 shrink-0">{{ (containerCounts[c] ?? 0).toLocaleString() }}</span>
+        <span class="tabular-nums font-normal shrink-0">{{ (containerCounts[c] ?? 0).toLocaleString() }}</span>
       </button>
     </div>
 
@@ -2034,7 +2401,7 @@ const helpRows = computed(() => [
         type="button"
         :aria-pressed="minSeverity === 0"
         :class="cn(
-          'inline-flex items-center gap-1.5 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs',
+          'inline-flex items-center gap-1.5 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs touch-target',
           minSeverity === 0
             ? 'border-foreground bg-foreground text-background'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -2052,7 +2419,7 @@ const helpRows = computed(() => [
         type="button"
         :aria-pressed="minSeverity === chip.rank"
         :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs',
+          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs touch-target',
           minSeverity === chip.rank
             ? 'border-foreground bg-foreground text-background'
             : cn(
@@ -2082,7 +2449,7 @@ const helpRows = computed(() => [
         type="button"
         :aria-pressed="unknownOnly"
         :class="cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs',
+          'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs touch-target',
           unknownOnly
             ? 'border-foreground bg-foreground text-background'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -2110,11 +2477,17 @@ const helpRows = computed(() => [
           class="pl-8 pr-8 h-7 text-xs"
           :aria-label="t('log.searchLabel')"
         />
+        <!--
+          ponytail: 清除按钮以前是一个裸的 14px 图标，命中区就是图标本身
+          （实测 14×14），而 a11y 门禁量不到它 —— 夹具里没有搜索词，这个
+          按钮从来不渲染。现在给它一个 24×24 的真实盒子（WCAG 2.5.8）：
+          图标不动，按钮居中，盒子透明。
+        -->
         <button
           v-if="search"
           type="button"
           @click="clearSearch"
-          class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          class="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-target"
           :aria-label="t('log.clearFilterLabel')"
         >
           <X :size="14" :stroke-width="1.75" />
@@ -2129,15 +2502,21 @@ const helpRows = computed(() => [
 
         现在常驻的只有那两个状态开关，合成一枚两段控件；导出进「⋯」菜单，
         那里每一项都有文字。
+
+        **`overflow-hidden` 从容器上拿掉。** 两枚按钮是 28px 高，而触屏命中区
+        （`.touch-target-y`）要上下各外扩 8px 到 44px —— 容器上的
+        `overflow-hidden` 会把那个外扩裁掉，命中区等于没加。圆角改由两枚按钮
+        自己承担（`rounded-l-md` / `rounded-r-md`），所以 hover 底色仍然不会
+        溢出容器的圆角，一个像素都不变。
       -->
-      <div class="inline-flex items-center rounded-md border border-input overflow-hidden">
+      <div class="inline-flex items-center rounded-md border border-input">
         <Button
           variant="ghost"
           size="xs"
           @click="togglePause"
           :aria-label="streaming ? t('log.pauseLabel') : t('log.resumeLabel')"
           :title="streaming ? t('log.pauseLabel') : t('log.resumeLabel')"
-          :class="cn('rounded-none border-r border-input/60', !streaming && 'text-warning')"
+          :class="cn('rounded-l-md rounded-r-none border-r border-input/60 touch-target-y', !streaming && 'text-warning')"
         >
           <Pause v-if="streaming" :size="14" :stroke-width="1.75" />
           <Play v-else :size="14" :stroke-width="1.75" />
@@ -2148,7 +2527,7 @@ const helpRows = computed(() => [
           @click="toggleAutoFollow"
           :aria-label="autoFollow ? t('log.followOffLabel') : t('log.followOnLabel')"
           :title="autoFollow ? t('log.followOffLabel') : t('log.followOnLabel')"
-          :class="cn('rounded-none', !autoFollow && (unreadCount ?? 0) > 0 && 'text-warning')"
+          :class="cn('rounded-r-md rounded-l-none touch-target-y', !autoFollow && (unreadCount ?? 0) > 0 && 'text-warning')"
         >
           <ChevronDown v-if="autoFollow" :size="14" :stroke-width="1.75" />
           <ChevronUp v-else :size="14" :stroke-width="1.75" />
@@ -2166,6 +2545,7 @@ const helpRows = computed(() => [
           <Button
             variant="ghost"
             size="xs"
+            class="touch-target-y"
             :aria-label="t('log.moreActions')"
             :title="t('log.moreActions')"
           >
@@ -2174,7 +2554,7 @@ const helpRows = computed(() => [
         </PopoverTrigger>
         <PopoverContent class="w-[260px] p-0" align="end">
           <div v-if="recentSearches.length > 0" class="py-1">
-            <div class="px-3 py-1 text-xs uppercase tracking-wider text-muted-foreground">
+            <div class="px-3 py-1 text-xs label-caps text-muted-foreground">
               {{ t('log.searchHistoryLabel') }}
             </div>
             <button
@@ -2259,7 +2639,7 @@ const helpRows = computed(() => [
           </Button>
         </PopoverTrigger>
         <PopoverContent class="w-[260px] p-3" align="end">
-          <div class="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">{{ t('log.shortcutsHeading') }}</div>
+          <div class="text-xs font-semibold label-caps text-muted-foreground mb-2">{{ t('log.shortcutsHeading') }}</div>
           <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs font-mono">
             <template v-for="row in helpRows" :key="row.key">
               <kbd class="px-1.5 py-0.5 rounded-sm border border-border bg-muted text-xs">{{ row.key }}</kbd>
@@ -2280,7 +2660,7 @@ const helpRows = computed(() => [
         v-for="key in jsonFieldChips"
         :key="key"
         type="button"
-        class="inline-flex items-center px-2 py-0.5 rounded-md border border-transparent text-xs text-muted-foreground hover:bg-accent hover:text-foreground hover:border-foreground/20 transition-colors ease-app dur-fast"
+        class="inline-flex items-center px-2 min-h-6 rounded-md border border-transparent text-xs text-muted-foreground hover:bg-accent hover:text-foreground hover:border-foreground/20 transition-colors ease-app dur-fast"
         :title="t('log.filterField', { field: key })"
         @click="applyFieldFilter(key)"
       >
@@ -2288,7 +2668,7 @@ const helpRows = computed(() => [
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-transparent text-xs text-muted-foreground hover:bg-accent hover:text-error hover:border-error/30 transition-colors ease-app dur-fast ml-auto"
+        class="inline-flex items-center gap-1 px-2 min-h-6 rounded-md border border-transparent text-xs text-muted-foreground hover:bg-accent hover:text-error hover:border-error/30 transition-colors ease-app dur-fast ml-auto"
         :title="t('log.clearFieldFilter')"
         :aria-label="t('log.clearFieldFilter')"
         @click="clearFieldFilter"
@@ -2318,7 +2698,7 @@ const helpRows = computed(() => [
       <span class="flex-1 text-xs font-medium">{{ error }}</span>
       <!-- 权限类错误没有「重试」：重试不会授予权限。 -->
       <Button
-        v-if="!errorPermission"
+        v-if="retryable"
         variant="outline"
         size="xs"
         class="text-xs border-error-border text-error hover:bg-error-bg"
@@ -2393,7 +2773,9 @@ const helpRows = computed(() => [
           <p v-if="errorPermission" class="text-xs text-muted-foreground mb-2">
             {{ t('permission.hint', { permission: errorPermission }) }}
           </p>
-          <Button v-if="!errorPermission" variant="outline" size="xs" @click="emit('retry')">
+          <!-- `retryable` 而不是 `!errorPermission`：同一个判断在模板里出现过
+               三次，漏一处就是给权限类错误配了一个「重试」按钮。 -->
+          <Button v-if="retryable" variant="outline" size="xs" @click="emit('retry')">
             {{ t('state.retry') }}
           </Button>
         </template>
@@ -2403,7 +2785,7 @@ const helpRows = computed(() => [
             {{ t('log.emptyTitle') }}
           </p>
           <p class="text-xs text-muted-foreground">
-            {{ streaming ? t('log.emptyWaiting') : t('log.emptyPaused') }}
+            {{ streamState === 'live' ? t('log.emptyWaiting') : t('log.emptyPaused') }}
           </p>
         </template>
         <template v-else>
@@ -2459,12 +2841,20 @@ const helpRows = computed(() => [
               <button
                 v-if="group.lines[0].traceId"
                 type="button"
+                data-row-control="trace"
+                :tabindex="tabIndexFor(group.key, 'trace', groupRowControls(group))"
+                @keydown="onRowControlKeydown($event, group.key, 'trace', groupRowControls(group))"
                 @click.stop="toggleTraceFilter(group.lines[0].traceId)"
-                class="absolute left-[3px] top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10 before:absolute before:inset-y-0 before:left-0 before:-right-2 before:content-['']"
-                :style="{ background: traceIdColor(group.lines[0].traceId) }"
+                :class="TRACE_HIT_CLASS"
                 :title="t('log.filterTraceTitle', { traceId: group.lines[0].traceId })"
                 :aria-label="t('log.filterTraceLabel', { traceId: group.lines[0].traceId })"
-              />
+              >
+                <span
+                  :class="TRACE_VISUAL_CLASS"
+                  :style="{ background: traceIdColor(group.lines[0].traceId) }"
+                  aria-hidden="true"
+                />
+              </button>
               <span
                 v-if="isNewestLine(group)"
                 :class="cn(
@@ -2524,6 +2914,9 @@ const helpRows = computed(() => [
                 <button
                   v-if="group.lines[0].isJson"
                   type="button"
+                  data-row-control="json"
+                  :tabindex="tabIndexFor(group.key, 'json', groupRowControls(group))"
+                  @keydown="onRowControlKeydown($event, group.key, 'json', groupRowControls(group))"
                   @click="toggleJson(`${group.key}`)"
                   class="shrink-0 inline-flex items-center gap-0.5 px-1.5 min-h-6 rounded-sm text-xs font-bold uppercase tracking-wider bg-info-bg text-info border border-info-border hover:bg-info/20 transition-colors ease-app dur-fast"
                   :title="jsonExpanded.has(`${group.key}`) ? t('log.collapseJson') : t('log.expandJson')"
@@ -2531,13 +2924,16 @@ const helpRows = computed(() => [
                   :aria-label="t('log.toggleJsonLabel')"
                 >
                   JSON
-                  <ChevronDown v-if="!jsonExpanded.has(`${group.key}`)" :size="12" :stroke-width="2.5" />
-                  <ChevronUp v-else :size="12" :stroke-width="2.5" />
+                  <ChevronDown v-if="!jsonExpanded.has(`${group.key}`)" :size="12" :stroke-width="2" />
+                  <ChevronUp v-else :size="12" :stroke-width="2" />
                 </button>
                 <span class="flex-1 min-w-0 font-mono text-foreground" :class="wrapClass" :title="wrapMode === 'nowrap' ? group.lines[0].raw.content : undefined" v-html="lineHtml(group.lines[0].raw)" />
                 <button
                   v-if="plainLength(group.lines[0].raw) > TRUNCATE_LIMIT"
                   type="button"
+                  data-row-control="truncate"
+                  :tabindex="tabIndexFor(group.key, 'truncate', groupRowControls(group))"
+                  @keydown="onRowControlKeydown($event, group.key, 'truncate', groupRowControls(group))"
                   class="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-sm text-xs font-medium border border-info-border text-info hover:bg-info/10 transition-colors ease-app dur-fast"
                   :title="truncatedExpanded.has(group.lines[0].raw.content) ? t('log.collapse') : t('log.expandRemaining', { count: (plainLength(group.lines[0].raw) - TRUNCATE_LIMIT).toLocaleString() })"
                   @click.stop="toggleTruncate(group.lines[0].raw.content)"
@@ -2567,7 +2963,7 @@ const helpRows = computed(() => [
           <template v-else>
             <div
               :class="cn(
-                'grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline px-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] cursor-pointer select-none relative group/fold severity-row',
+                'grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline px-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] cursor-pointer select-none relative group/fold fold-row severity-row',
                 'hover:bg-muted/40 active:bg-muted/60 transition-[color,background-color,border-color,opacity] ease-app dur-base',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
@@ -2584,15 +2980,36 @@ const helpRows = computed(() => [
             >
               <!-- 「下一个」光标：折叠组被聚焦时也要有。 -->
               <span v-if="group.key === focusKey" class="next-cursor" aria-hidden="true" />
+              <!--
+                ponytail: 竖条在折叠行里是**嵌在 role="button" 里的**真实
+                button。`@click.stop` 只拦 click，拦不住 keydown —— 键盘聚焦
+                竖条按 Enter，事件冒泡到外层 `@keydown.enter.prevent="toggleExpand"`
+                于是一次按键做了两件事：过滤 trace **并且**展开折叠组。
+                键盘用户没法只做其中一件。
+
+                所以内层把 Enter / Space 停掉（`stop` 而不 `prevent`：默认行为
+                仍要保留，button 自己会响应 click）。展开行里那处竖条没有
+                role="button" 的祖先，不需要。
+              -->
               <button
                 v-if="group.lines[0].traceId"
                 type="button"
+                data-row-control="trace"
+                :tabindex="tabIndexFor(group.key, 'trace', groupRowControls(group))"
                 @click.stop="toggleTraceFilter(group.lines[0].traceId)"
-                class="absolute left-[3px] top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10 before:absolute before:inset-y-0 before:left-0 before:-right-2 before:content-['']"
-                :style="{ background: traceIdColor(group.lines[0].traceId) }"
+                @keydown.enter.stop
+                @keydown.space.stop
+                @keydown="onRowControlKeydown($event, group.key, 'trace', groupRowControls(group))"
+                :class="TRACE_HIT_CLASS"
                 :title="t('log.filterTraceTitle', { traceId: group.lines[0].traceId })"
                 :aria-label="t('log.filterTraceLabel', { traceId: group.lines[0].traceId })"
-              />
+              >
+                <span
+                  :class="TRACE_VISUAL_CLASS"
+                  :style="{ background: traceIdColor(group.lines[0].traceId) }"
+                  aria-hidden="true"
+                />
+              </button>
               <span
                 v-if="isNewestLine(group)"
                 :class="cn(
@@ -2642,12 +3059,19 @@ const helpRows = computed(() => [
                   <span v-html="lineHtml(group.lines[0].raw)" class="font-mono text-foreground" :class="wrapClass" :title="wrapMode === 'nowrap' ? group.lines[0].raw.content : undefined" />
                   <!-- ponytail: hover preview — when a user hovers the collapsed
                        content cell, float a tooltip showing up to 3 distinct
-                       timestamps. CSS hover is enough; no per-row state needed. -->
+                       timestamps.
+
+                       展开 / 收起靠 `.fold-row:hover .fold-tip`（见 scoped
+                       style）：显示有 250ms 的意图延迟，鼠标扫过日志时不再每个
+                       折叠行都弹一次 320–640px 的浮层 —— 扫视是这个面板里
+                       最高频的动作，那串浮层是纯粹的注意力税。
+
+                       收起是立刻的：鼠标移开是明确的动作。 -->
                   <span
-                    class="pointer-events-none absolute left-0 top-full mt-1 z-30 hidden group-hover/fold:flex group-focus-visible/fold:flex flex-col gap-1 p-2 rounded-md border border-border bg-popover text-popover-foreground shadow-md min-w-[320px] max-w-[640px]"
+                    class="fold-tip pointer-events-none absolute left-0 top-full mt-1 z-30 flex-col gap-1 p-2 rounded-md border border-border bg-popover text-popover-foreground shadow-md min-w-[320px] max-w-[640px]"
                     role="tooltip"
                   >
-                    <span class="text-xs uppercase tracking-wider text-muted-foreground mb-0.5">
+                    <span class="text-xs label-caps text-muted-foreground mb-0.5">
                       {{ t('log.foldTooltip', { count: group.lines.length }) }}
                     </span>
                     <span
@@ -2656,7 +3080,7 @@ const helpRows = computed(() => [
                       class="flex gap-2 text-xs font-mono"
                     >
                       <span class="text-muted-foreground tabular-nums shrink-0">{{ fmtLocalTime(l.raw.timestamp) }}</span>
-                      <span class="truncate text-foreground/80">{{ stripAnsi(l.raw.content).slice(0, 120) }}</span>
+                      <span class="truncate text-muted-foreground">{{ stripAnsi(l.raw.content).slice(0, 120) }}</span>
                     </span>
                     <span
                       v-if="group.lines.length > 3"
@@ -2677,8 +3101,8 @@ const helpRows = computed(() => [
                   )"
                   :title="t('log.foldTitle', { count: group.lines.length })"
                 >
-                  <ChevronDown v-if="group.expanded" :size="12" :stroke-width="2.5" />
-                  <ChevronRight v-else :size="12" :stroke-width="2.5" />
+                  <ChevronDown v-if="group.expanded" :size="12" :stroke-width="2" />
+                  <ChevronRight v-else :size="12" :stroke-width="2" />
                   ×{{ group.lines.length }}
                 </span>
               </div>
@@ -2693,12 +3117,20 @@ const helpRows = computed(() => [
                   <button
                     v-if="line.traceId"
                     type="button"
+                    data-row-control="trace"
+                    :tabindex="tabIndexFor(innerRowKey(group.key, line), 'trace', innerRowControls(line))"
+                    @keydown="onRowControlKeydown($event, innerRowKey(group.key, line), 'trace', innerRowControls(line))"
                     @click.stop="toggleTraceFilter(line.traceId)"
-                    class="absolute left-[3px] top-0 bottom-0 w-1 hover:w-1.5 opacity-50 dark:opacity-40 hover:opacity-100 transition-[width,opacity] ease-app dur-fast cursor-pointer z-10 before:absolute before:inset-y-0 before:left-0 before:-right-2 before:content-['']"
-                    :style="{ background: traceIdColor(line.traceId) }"
+                    :class="TRACE_HIT_CLASS"
                     :title="t('log.filterTraceTitle', { traceId: line.traceId })"
                     :aria-label="t('log.filterTraceLabel', { traceId: line.traceId })"
-                  />
+                  >
+                    <span
+                      :class="TRACE_VISUAL_CLASS"
+                      :style="{ background: traceIdColor(line.traceId) }"
+                      aria-hidden="true"
+                    />
+                  </button>
                   <span
                     class="sticky left-0 bg-background text-xs text-muted-foreground font-mono tabular-nums select-none whitespace-nowrap px-2 py-0.5 z-10"
                     :title="`${fmtUtcDateTime(line.raw.timestamp)} · ${tzOffset()}`"
@@ -2711,6 +3143,9 @@ const helpRows = computed(() => [
                     <button
                       v-if="plainLength(line.raw) > TRUNCATE_LIMIT"
                       type="button"
+                      data-row-control="truncate"
+                      :tabindex="tabIndexFor(innerRowKey(group.key, line), 'truncate', innerRowControls(line))"
+                      @keydown="onRowControlKeydown($event, innerRowKey(group.key, line), 'truncate', innerRowControls(line))"
                       class="shrink-0 mt-0.5 px-1.5 py-0.5 rounded-sm text-xs font-medium border border-info-border text-info hover:bg-info/10 transition-colors ease-app dur-fast"
                       :title="truncatedExpanded.has(line.raw.content) ? t('log.collapse') : t('log.expandRemaining', { count: (plainLength(line.raw) - TRUNCATE_LIMIT).toLocaleString() })"
                       @click.stop="toggleTruncate(line.raw.content)"
@@ -2732,10 +3167,14 @@ const helpRows = computed(() => [
       严重度分布条：这一屏 491 行里，17 个 ERROR 散在哪里。
       刻度位置来自 offsetsBuf —— 与滚动位置同一套像素坐标，所以点击跳转是精确的。
       只在内容真的需要滚动时出现：能一屏看完的日志不需要它。
+
+      命中区是 `w-6`（24px）的真实盒子，不是 `w-3.5` + 伪元素外扩：实测
+      `getBoundingClientRect()` 报的是 14px，WCAG 2.5.8 的下限是 24px。内部的
+      轨道和刻度都是 `right-*` 绝对定位，盒子变宽不会让它们移位。
     -->
     <div
       v-if="showStrip"
-      class="relative w-3.5 shrink-0 select-none cursor-pointer group touch-none before:absolute before:inset-y-0 before:-left-2 before:right-0 before:content-['']"
+      class="relative w-6 shrink-0 select-none cursor-pointer group touch-none"
       role="slider"
       aria-orientation="vertical"
       :aria-valuenow="Math.round(viewTop)"
@@ -2748,6 +3187,7 @@ const helpRows = computed(() => [
       @pointermove="onStripPointerMove"
       @pointerup="onStripPointerUp"
       @pointercancel="onStripPointerUp"
+      @lostpointercapture="onStripPointerUp"
       @keydown="onStripKey"
     >
       <!-- 轨道：整条流都在，所以是一条贯穿的淡线，而不是每个刻度都画底。 -->
@@ -2822,7 +3262,7 @@ const helpRows = computed(() => [
             v-if="canLoadEarlier"
             variant="ghost"
             size="xs"
-            class="h-5 px-1.5 text-xs"
+            class="h-6 px-1.5 text-xs touch-target"
             @click="emit('load-earlier')"
           >
             {{ t('log.loadEarlier') }}
@@ -2831,15 +3271,22 @@ const helpRows = computed(() => [
       </div>
       <div class="flex items-center gap-3">
         <!--
-          三种状态，不是两种。连接断了的时候写「已暂停」是在撒谎 ——
-          「暂停」是读者自己按的，而这里是他没按但流断了。事故时读者
-          正是靠这行字判断「是我暂停的」还是「工具断了」，两者要分清。
+          四种状态，不是两种；顺序在 `logStreamState()` 里，不在这里。
+
+          连接断了的时候写「已暂停」是在撒谎 —— 「暂停」是读者自己按的，而
+          这里是他没按但流断了。事故时读者正是靠这行字判断「是我暂停的」还是
+          「工具断了」。而 403 既不是暂停也不是断开：重试不会授予权限，而
+          「连接已断开」会把读者引去查网络，方向是错的。
         -->
-        <span v-if="error" class="flex items-center gap-1 text-error">
+        <span v-if="streamState === 'denied'" class="flex items-center gap-1 text-error">
+          <span class="h-1.5 w-1.5 rounded-full bg-error" />
+          {{ t('log.denied') }}
+        </span>
+        <span v-else-if="streamState === 'disconnected'" class="flex items-center gap-1 text-error">
           <span class="h-1.5 w-1.5 rounded-full bg-error" />
           {{ t('log.disconnected') }}
         </span>
-        <span v-else-if="streaming" class="flex items-center gap-1 text-success">
+        <span v-else-if="streamState === 'live'" class="flex items-center gap-1 text-success">
           <span class="h-1.5 w-1.5 rounded-full bg-success" :class="livePulse ? 'animate-pulse' : ''" />
           {{ t('log.live') }}
         </span>
@@ -2888,6 +3335,52 @@ const helpRows = computed(() => [
 .log-scroll {
   scroll-behavior: auto;
   overflow-anchor: none;
+}
+
+/*
+  折叠行的 hover 预览：显示要**意图**，收起不要。
+  ──────────────────────────────────────────────────────────────────
+  原来这两个变体是直接切 `display` 的（`group-hover/fold:flex`），零延迟：
+  鼠标扫过日志时每经过一个折叠行就弹一次 320–640px 的浮层，而扫视是这个
+  面板里最高频的动作。
+
+  AppLayout 的轨展开用的是 JS 定时器（因为纯 `transition-delay` 只推迟起点，
+  取消不了）。这里不需要取消：tooltip 没有累积副作用，扫过时它在 250ms 内
+  就收了，和「掠过时根本没出现」在视觉上不可区分。
+
+  **为什么是 animation 而不是 transition。** 试过 `transition: visibility` ——
+  不成立：从 `display: none` 变为已渲染的元素没有起始计算样式，过渡根本不会
+  开始（所以 delay 是空的）。animation 不一样：元素变为已渲染时动画照常启动，
+  而 `fill-mode: backwards` 会在延迟期间套用第一个关键帧（不可见）。于是
+  「不 hover 时仍是 `display: none`」和「出现前先等 250ms」两件事同时成立。
+
+  **时长必须≈0、延迟必须写在 `animation-delay` 上。** 写成 `250ms both`（时长
+  250ms、无延迟）看着像延迟，其实不是：`visibility` 是离散属性，
+  hidden→visible 在 progress > 0 的那一刻就翻了 —— 实际延迟是零。
+
+  保留 `display: none` 是必须的：改成常驻的 `visibility: hidden` 会让这个
+  320px 宽的绝对定位盒子计入滚动宽度，在 nowrap 模式下凭空多出一条横向滚动条。
+
+  收起不需要任何规则：hover 结束 → `display: none` → 立刻消失。
+
+  键盘（`:focus-visible`）不加延迟：Tab 过来是一个已经完成的动作。
+
+  减少动态效果下 `animation-duration` 被压到 0.01ms，但 `animation-delay` 不在
+  那条媒体查询里 —— 延迟照旧，backwards 照旧隐藏。行为不变。
+*/
+.fold-tip {
+  display: none;
+}
+.fold-row:hover .fold-tip {
+  display: flex;
+  animation: fold-tip-reveal 1ms 250ms both;
+}
+.fold-row:focus-visible .fold-tip {
+  display: flex;
+}
+@keyframes fold-tip-reveal {
+  from { visibility: hidden; }
+  to { visibility: visible; }
 }
 
 /* ponytail: scoped fade-fast for the fold-row <Transition>. Soft 150ms so the

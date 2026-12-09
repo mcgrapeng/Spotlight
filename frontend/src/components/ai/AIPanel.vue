@@ -17,9 +17,12 @@ import { useAiStore, type AiMode } from '@/stores/ai'
 import MarkdownAnswer from './MarkdownAnswer.vue'
 import { useClusterStore } from '@/stores/cluster'
 import { aiApi, podsApi } from '@/api/endpoints'
-import { formatNumber } from '@/lib/utils'
+import { cn, formatNumber } from '@/lib/utils'
 import { modelEndpoint } from '@/lib/modelEndpoint'
 import { readApiError } from '@/lib/apiError'
+import { readItem, writeItem } from '@/lib/safeStorage'
+import { STORAGE_KEYS } from '@/storage-keys'
+import { isComposingEvent } from '@/composables/useKeyboardShortcuts'
 
 /**
  * Docked beside the content instead of floating over it.
@@ -141,6 +144,14 @@ interface ClusterSnapshot {
   nodesReady: number | null
   nodesTotal: number | null
   warningEvents: number | null
+  /**
+   * 这份快照里点过名的 Pod（`namespace/name`）。
+   *
+   * 答案里的 Pod 名会被链接化，但只链接**这份列表里有的**名字 ——
+   * 它们是模型真正读到的东西，所以链接一定指向真实存在的 Pod。见
+   * `MarkdownAnswer.vue` 里为什么不能拿正则猜 Pod 名。
+   */
+  pods: string[]
 }
 
 const snapshot = ref<ClusterSnapshot | null>(null)
@@ -179,6 +190,14 @@ async function buildContext(): Promise<{ raw: string; summary: ClusterSnapshot }
     lines.push('', '## Recent warning events')
     for (const w of warns) lines.push(`- [${w.reason}] ${w.involved_kind}/${w.involved_name}: ${w.message}`)
   }
+  // 快照里出现过的 Pod —— 答案里只有这些名字会被链接化。
+  const namedPods = new Set<string>()
+  for (const p of noisy) namedPods.add(p.pod)
+  for (const w of warns) {
+    if (w.involved_kind === 'Pod' && w.involved_name) {
+      namedPods.add(`${w.namespace}/${w.involved_name}`)
+    }
+  }
   return {
     raw: lines.join('\n'),
     summary: {
@@ -200,6 +219,7 @@ async function buildContext(): Promise<{ raw: string; summary: ClusterSnapshot }
       nodesReady: stats.nodes_ready ?? null,
       nodesTotal: stats.nodes_total ?? null,
       warningEvents: stats.warning_events ?? null,
+      pods: [...namedPods],
     },
   }
 }
@@ -215,24 +235,43 @@ let answerSeq = 0
  * for an answer nobody will read.
  */
 let answerAbort: AbortController | null = null
-/** 读者自己按了「停止」——abort 之后不该再报「超时」。 */
-let userStopped = false
+/**
+ * 读者自己按了「停止」——abort 之后不该再报「超时」。
+ *
+ * ref 而非 let：`canRetry` 这个 computed 要读它（自己按了停止就不是失败，
+ * 不该出「重试」）。写它的只有四处，全在本文件里。
+ */
+const userStopped = ref(false)
 const ASK_TIMEOUT_MS = 90_000
 
 /**
- * 发出去的日志片段：最近 200 行。
+ * 发出去的日志片段有多大 —— 读者自己选。
  *
- * `ai.pod.logContent` 按约定是**时间正序**（最早在前），所以取尾部就是最近。
- * 预览和实发必须是同一份。之前的声明写的是整段日志的字符数（215984），
- * 而实际只发最后 200 行（85863）——这个面板的主打承诺是「内容发到哪里」，
- * 读者对「我的日志发出去多少」的判断一旦失真，整句话就不可信了。
+ * 以前是写死的 200。而这个面板的主打承诺就是「内容发到哪里」，面板上那句
+ * 「最近 200 行 / N 字符」是读者判断“我发了多少”的唯一依据 —— 他想少发一点
+ * （日志里有敏感内容），或者多发一点去找三小时前那次 OOMKilled，都做不到。
+ *
+ * 产品不对模型部署位置设硬约束（自托管 / 外部 SaaS 都可能），那么“发出去多少”
+ * 也不该由产品替他决定。三档：100 / 200 / 500。
+ *
+ * 存个人偏好（不进 URL）：它不决定屏幕上剩下哪几行。
  */
-const LOG_EXCERPT_LINES = 200
+const EXCERPT_OPTIONS = [100, 200, 500] as const
+
+function readStoredExcerptLines(): number {
+  const raw = Number(readItem('local', STORAGE_KEYS.appAiExcerptLines))
+  return (EXCERPT_OPTIONS as readonly number[]).includes(raw) ? raw : 200
+}
+
+const excerptLines = ref<number>(readStoredExcerptLines())
+watch(excerptLines, (v) => {
+  writeItem('local', STORAGE_KEYS.appAiExcerptLines, String(v))
+})
 
 const logExcerpt = computed(() => {
   const content = ai.pod?.logContent ?? ''
   const lines = content.split('\n')
-  const excerpt = lines.slice(-LOG_EXCERPT_LINES)
+  const excerpt = lines.slice(-excerptLines.value)
   return { text: excerpt.join('\n'), lines: excerpt.length, chars: excerpt.join('\n').length }
 })
 
@@ -368,7 +407,7 @@ watch(
     // loading 不在重置清单里，于是「提问中重开面板」之后旧 submit 的 finally
     // 因 answerSeq 已变而跳过，loading 永远停在 true —— 按钮再也不能点了。
     loading.value = false
-    userStopped = false
+    userStopped.value = false
     scopeStale.value = false
     resetDeltas()
     result.value = ''
@@ -386,8 +425,16 @@ watch(
     answerModel.value = ''
     void loadProvider()
     if (ai.mode === 'ask') void loadContext()
-    // 清完之后把上一条还回来（模式相同时）。
-    restoreExchange()
+    // 预填优先于「还回上一条」：一个带着问题进来的入口，它带来的问题是
+    // 读者此刻想问的，而上一条是他上一次问的。两者只能留一个。
+    if (ai.prefill) {
+      question.value = ai.prefill
+      restored.value = false
+      ai.prefill = null
+    } else {
+      // 清完之后把上一条还回来（模式相同时）。
+      restoreExchange()
+    }
   },
 )
 
@@ -426,7 +473,28 @@ function resetDeltas(): void {
 }
 
 async function submit(): Promise<void> {
-  if (!provider.value) {
+  // 新提交就是新答案：上一条已经让位，「还回来的」标记跟着消失。
+  restored.value = false
+  lastExchange.value = null
+  result.value = ''
+  answerModel.value = ''
+  elapsedMs.value = null
+  await runRequest()
+}
+
+/**
+ * 发一次请求 —— submit() 和「重试」共用。
+ *
+ * 抽出来是因为这两条路径对已有内容的处理**不一样**：新提交要清空，重试要
+ * 保留。ask 模式是流式的，一次跑几十秒，中途超时或网络抖动时答案已经写出
+ * 了一部分 —— 重试如果从头清空，读者就丢了那段已经花钱等来的内容。所以
+ * `runRequest` 不动 `result`，由调用方决定。
+ */
+async function runRequest(): Promise<void> {
+  // 没有可用的 provider：说「还没配」，不发请求。重试路径上它也会出现 ——
+  // provider 是异步拉回来的，面板开着时它可能被删掉。
+  const p = provider.value
+  if (!p) {
     noProvider.value = true
     return
   }
@@ -434,17 +502,12 @@ async function submit(): Promise<void> {
   answerAbort?.abort()
   const controller = new AbortController()
   answerAbort = controller
-  userStopped = false
+  userStopped.value = false
   resetDeltas()
-  // 新提交就是新答案：上一条已经让位，「还回来的」标记跟着消失。
-  restored.value = false
-  lastExchange.value = null
   const timer = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS)
   loading.value = true
   error.value = ''
   errorPermission.value = null
-  result.value = ''
-  elapsedMs.value = null
   const started = Date.now()
   try {
     if (ai.mode === 'analyze' && ai.pod) {
@@ -452,7 +515,7 @@ async function submit(): Promise<void> {
         cluster.activeCluster,
         ai.pod.namespace,
         ai.pod.name,
-        provider.value.id,
+        p.id,
         logExcerpt.value.text.split('\n'),
         t('ai.analyzePrompt'),
         controller.signal,
@@ -466,7 +529,7 @@ async function submit(): Promise<void> {
       // question takes tens of seconds, and a spinner for that long is
       // indistinguishable from a hang.
       await aiApi.askStream(
-        provider.value.id,
+        p.id,
         question.value.trim(),
         context.value,
         (text) => onDelta(text, mine),
@@ -475,7 +538,7 @@ async function submit(): Promise<void> {
       // 流的最后一段不能留在缓冲里等下一帧 —— 答案已经写完了。
       flushDeltas(mine)
       if (mine !== answerSeq) return
-      answerModel.value = provider.value.model
+      answerModel.value = p.model
       elapsedMs.value = Date.now() - started
     }
   } catch (e: any) {
@@ -484,7 +547,7 @@ async function submit(): Promise<void> {
     const aborted = e?.name === 'AbortError' || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED'
     if (aborted) {
       // 读者自己按了「停止」：那不是失败，也不用报错。
-      if (!userStopped) error.value = t('ai.askTimeout')
+      if (!userStopped.value) error.value = t('ai.askTimeout')
     } else {
       // 后端的 detail 在权限拒绝时是一个对象
       // （{code, permission, message}）——直接塞进界面会渲染出原始 JSON。
@@ -508,11 +571,42 @@ onUnmounted(() => {
   resetDeltas()
 })
 
+/**
+ * ⌘/Ctrl + Enter 提交。
+ *
+ * 输入法组合期间按的 Enter 是「上屏」，不是「提交」—— 中文用户打一个带
+ * 从句的问题时，⌘Enter 可能在组词中途被按到，直接把半截拼音发了出去
+ * （而这个问题要跑几十秒、花模型的钱）。
+ */
+function onQuestionKeydown(e: KeyboardEvent): void {
+  if (isComposingEvent(e)) return
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault()
+    void submit()
+  }
+}
+
 /** 读者按「停止」：掐掉在飞的请求，不等它跑完。 */
 function stop(): void {
-  userStopped = true
+  userStopped.value = true
   answerAbort?.abort()
 }
+
+/**
+ * 这次失败值不值得一个「重试」按钮。
+ *
+ * 两种失败不能给：
+ *   - 权限拒绝（403）：重试不会授予权限。同一条规则已经守在日志面板、
+ *     Pod 列表、事件页上，而这个面板的权限拒绝还是裸文字。
+ *   - 读者自己按了「停止」：那是他要的结果，不是失败（`userStopped` 为真
+ *     时 `error` 甚至是空的，所以这一条其实是防御性的）。
+ *
+ * 另外：上下文过期（`scopeStale`）时也不能重试 —— 重试会把旧证据配新范围，
+ * 而面板已经停掉提交并说清原因了。
+ */
+const canRetry = computed(() =>
+  !!error.value && !errorPermission.value && !userStopped.value && !scopeStale.value,
+)
 
 // 关面板要真的停掉在飞的请求 —— 注释一直这么写，但 watch 的是 requestId
 // 而不是 open，所以「关掉」从来不会 abort，模型继续计费到超时。
@@ -564,11 +658,61 @@ const answerMeta = computed(() => {
   const seconds = elapsedMs.value !== null ? (elapsedMs.value / 1000).toFixed(1) : '—'
   return t('ai.answerMeta', { model: answerModel.value || '—', seconds })
 })
+
+/**
+ * 答案里可以被链接的 Pod 名。
+ *
+ * ask 模式：快照里点过名的那些（模型读到的就是这些）。
+ * analyze 模式：只有当前这个 Pod —— 而那个名字在标题里，不在正文里，
+ * 所以这里其实用不上；传空列表就不会产生任何链接（`MarkdownAnswer` 对
+ * 空列表直接跳过链接化）。
+ *
+ * 还原上一条答案时（`restored`）不能链接：那份快照可能已经不在了，
+ * 而「还回来的上一条」上面已经挂着一条「依据可能已过时」的警告 ——
+ * 再给一个点了会 404 的链接就是自相矛盾。
+ */
+const linkablePods = computed<string[]>(() => {
+  if (restored.value) return []
+  if (ai.mode === 'ask') return snapshot.value?.pods ?? []
+  return []
+})
+
+/**
+ * 发给模型的那份日志片段 —— 让答案里的逐字引用能标出「发出去的第 N 行」。
+ *
+ * 和 `linkablePods` 同样的两个限制：
+ *   - 只在 analyze 模式（ask 模式的上下文是集群快照，不是日志行，没有行号）
+ *   - `restored` 的上一条答案不给：那份片段可能已经不在了，而上面已经挂着
+ *     一条「依据可能已过时」的警告 —— 再给一个指向旧片段的行号就是自相矛盾。
+ */
+const citedExcerpt = computed<string>(() => {
+  if (restored.value) return ''
+  if (ai.mode !== 'analyze') return ''
+  return logExcerpt.value.text
+})
 </script>
 
 <template>
   <Sheet :open="ai.open" :modal="!inline" @update:open="(v) => (ai.open = v)">
+    <!--
+      停靠时**不抢焦点**。
+
+      面板在这一页是非模态的（无遮罩、`aria-modal` 为 null、外部元素仍可聚焦），
+      而 reka 的 DialogContent 默认会把焦点移到自己的第一个可聚焦元素 —— 实测
+      面板一开，`document.activeElement` 变成右上角那枚关闭 X。后果是日志面板的
+      `j` / `k` / `g` 立刻失效：`useLogKeyboardShortcuts` 按焦点判定，而焦点已经
+      不在日志里了 —— 「看着日志问问题」这件事正好被面板自己打断。
+
+      `trapFocus` 一起关掉：非模态面板不该把 Tab 困在自己里面（Tab 应该能从
+      面板流到日志区）。Esc 仍能关面板（`escapeKeyDown` 不受影响）。
+
+      reka 的 FocusScope 尊重 `mountEvent.defaultPrevented`（见
+      node_modules/reka-ui/dist/FocusScope/FocusScope.js 的
+      dispatchMountAutoFocus），所以 `.prevent` 就够。
+    -->
     <SheetContent side="right" :inline="inline"
+      :trap-focus="!inline"
+      @open-auto-focus="(e) => { if (inline) e.preventDefault() }"
       :class="inline
         ? 'p-0 gap-0 sm:max-w-none sm:w-[360px] !top-[var(--app-header-h)] !h-[calc(100dvh-var(--app-header-h))] !border-l !shadow-none'
         : 'w-full sm:w-[520px] p-0 gap-0'">
@@ -662,20 +806,44 @@ const answerMeta = computed(() => {
           </div>
           <div v-else>
             <!--
-              声明实发的量。这个面板的主打承诺是「内容发到哪里」，
-              读者对「我的日志发出去多少」的判断必须和实际一致——
-              而实际只发最后 200 行。
+              发出去多少 —— 读者自己选。
+
+              这个面板的主打承诺是「内容发到哪里」，而「发出去多少」同样是读者
+              的决定：日志里有敏感内容时他想少发，找三小时前那次 OOMKilled 时他
+              想多发。三档，写进个人偏好。
             -->
-            <h4 class="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wide">
-              {{ t('ai.logExcerpt', { count: logExcerpt.chars, lines: logExcerpt.lines }) }}
-            </h4>
+            <div class="mb-2 flex items-center gap-2">
+              <h4 class="text-xs font-semibold text-muted-foreground label-caps">
+                {{ t('ai.logExcerpt', { count: logExcerpt.chars, lines: logExcerpt.lines }) }}
+              </h4>
+              <div
+                class="ml-auto inline-flex items-center rounded-md border border-border p-0.5"
+                role="group"
+                :aria-label="t('ai.excerptSizeLabel')"
+              >
+                <button
+                  v-for="n in EXCERPT_OPTIONS"
+                  :key="n"
+                  type="button"
+                  :aria-pressed="excerptLines === n"
+                  :class="cn(
+                    'inline-flex items-center justify-center min-h-6 px-2 rounded-sm text-xs tabular-nums transition-colors ease-app dur-fast',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
+                    excerptLines === n
+                      ? 'bg-foreground text-background'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )"
+                  @click="excerptLines = n"
+                >{{ n }}</button>
+              </div>
+            </div>
             <pre class="text-xs font-mono bg-muted p-3 rounded-md overflow-auto max-h-[240px] whitespace-pre-wrap">{{ logExcerpt.text }}</pre>
           </div>
         </template>
 
         <template v-else>
           <div>
-            <h4 class="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wide">
+            <h4 class="text-xs font-semibold text-muted-foreground mb-2 label-caps">
               {{ t('ai.askContextLabel') }}
             </h4>
             <p v-if="loadingContext" class="text-xs text-muted-foreground">
@@ -704,7 +872,7 @@ const answerMeta = computed(() => {
             </template>
           </div>
           <div>
-            <label for="ai-question" class="text-xs font-semibold text-muted-foreground mb-2 block uppercase tracking-wide">
+            <label for="ai-question" class="text-xs font-semibold text-muted-foreground mb-2 block label-caps">
               {{ t('ai.askQuestionLabel') }}
             </label>
             <!-- ponytail: 多行。回车换行，⌘/Ctrl+回车提交 ——
@@ -716,8 +884,7 @@ const answerMeta = computed(() => {
               :rows="3"
               :placeholder="t('ai.askQuestionPlaceholder')"
               :aria-label="t('ai.askQuestionLabel')"
-              @keydown.meta.enter.prevent="submit"
-              @keydown.ctrl.enter.prevent="submit"
+              @keydown="onQuestionKeydown"
             />
             <p class="mt-1 text-xs text-muted-foreground">{{ t('ai.askSubmitHint') }}</p>
           </div>
@@ -738,7 +905,7 @@ const answerMeta = computed(() => {
             {{ t('ai.restoredAnswer') }}
           </p>
           <div class="flex items-center gap-2 mb-2">
-            <h4 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{{ t('ai.answerLabel') }}</h4>
+            <h4 class="text-xs font-semibold text-muted-foreground label-caps">{{ t('ai.answerLabel') }}</h4>
             <!--
               还回来的上一条要能看出来，并能主动丢掉。
               没有这个出口，读者就被锁在上一条里 —— 而他重开面板往往是因为
@@ -763,7 +930,7 @@ const answerMeta = computed(() => {
             而答案却是整个界面上唯一像终端 dump 的地方。
           -->
           <div aria-live="polite" :aria-busy="loading">
-            <MarkdownAnswer :text="result" />
+            <MarkdownAnswer :text="result" :pods="linkablePods" :excerpt="citedExcerpt" />
             <span v-if="loading" class="animate-pulse" aria-hidden="true">▍</span>
           </div>
           <div v-if="!loading" class="mt-2 flex items-center gap-3">
@@ -787,6 +954,21 @@ const answerMeta = computed(() => {
           <span v-if="errorPermission" class="block mt-1 text-xs text-muted-foreground">
             {{ t('ai.askAdmin', { permission: errorPermission }) }}
           </span>
+          <!--
+            失败之后读者要能重试。ask 模式跑几十秒、花模型的钱，而他写好的
+            问题还在框里 —— 没这个按钮他得自己重新按一次提交（或者更糟：
+            以为问题出在提问上，去改写问题）。
+
+            重试不清空已有答案：`runRequest` 不动 `result`，所以流式写到一半
+            超时的那部分文字还在。
+
+            权限拒绝不出这个按钮（`canRetry`）—— 重试不会授予权限。
+          -->
+          <div v-if="canRetry" class="mt-2">
+            <Button variant="outline" size="xs" @click="runRequest">
+              {{ t('ai.retry') }}
+            </Button>
+          </div>
         </div>
 
         <div v-if="loading && !result" class="flex items-center justify-center py-8 text-muted-foreground">

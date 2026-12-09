@@ -20,8 +20,9 @@ import LoadingState from '@/components/common/LoadingState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
+import { readApiError } from '@/lib/apiError'
 import { workloadPrefix } from '@/lib/podName'
-import { cn } from '@/lib/utils'
+import { cn, formatNumber } from '@/lib/utils'
 import { containerDotClass, containerTone, podTone } from '@/lib/container'
 import { restartTextClass } from '@/lib/restart'
 import dayjs from '@/utils/dayjs'
@@ -193,6 +194,16 @@ watch(unreadCount, (v) => { logUnread.value = v }, { immediate: true })
 // 收藏夹以前只能看不能加：POST /favorites 全仓没有调用方，
 // 空状态却让人「去 Pod 详情页添加」——而那里根本没有收藏按钮。
 const favoriteId = ref<number | null>(null)
+/**
+ * 星标当前是不是亮的 —— 独立于 `favoriteId`。
+ *
+ * 乐观更新需要「已收藏」先成立而 id 还没有：点了星标，界面立刻亮，但 id 要
+ * 等 POST 回来。写成一个 `-1` 之类的哨兵 id 会让所有 `!== null` 的判断都得
+ * 改成 `> 0`，而那正是最容易漏改一处的地方。
+ *
+ * `syncFavorite` 和 `toggleFavorite` 是仅有的两个写者（再加一个 rollback）。
+ */
+const favorited = ref(false)
 const favBusy = ref(false)
 // The id belongs to the pod that is on screen. A list reply that arrives
 // after the user moved to another pod must not write over the new pod's
@@ -212,24 +223,47 @@ async function syncFavorite() {
     // cluster, so matching on the name alone would show pod B's star as
     // "favourited" and the next click would delete pod A's favourite.
     const targetCluster = cluster.activeCluster ?? ''
-    favoriteId.value = favs.find(
+    const found = favs.find(
       (f) => f.resource_type === 'pod' && f.name === p.name
         && f.namespace === p.namespace && f.cluster === targetCluster,
     )?.id ?? null
+    favoriteId.value = found
+    favorited.value = found !== null
   } catch {
-    if (mySeq === favSeq) favoriteId.value = null
+    if (mySeq === favSeq) {
+      favoriteId.value = null
+      favorited.value = false
+    }
   } finally {
     if (mySeq === favSeq) favBusy.value = false
   }
 }
 
+/**
+ * 收藏开关：乐观更新，失败回滚。
+ *
+ * 这是整个产品唯一的写操作（其余全是只读），而它原本要等一次往返才变：
+ * 点了星标，按钮 disabled、网络跑一圈、然后才亮起来。值班时这几百毫秒
+ * 是能感觉到的，而且内网抖一下就像「点了没反应」。
+ *
+ * 乐观更新把「已收藏」提前到点击的那一刻；请求失败再回滚成点击前的状态
+ * 并报错。回滚必须是**点击前**的值而不是 `null` —— 一个已经收藏的 Pod
+ * 取消收藏失败，回滚成「未收藏」就是一句假话，而且再点一次会重复创建。
+ *
+ * `favBusy` 仍然锁住并发双击（同一个 Pod 的两次请求会建出两条收藏），
+ * 但它在乐观更新之后才生效 —— 按钮不再因为一次网络往返而看起来卡住。
+ */
 async function toggleFavorite() {
   const p = pod.value
   if (!p || favBusy.value) return
+  const wasFavorited = favorited.value
+  const previousId = favoriteId.value
+  // 先变，再发请求。
+  favorited.value = !wasFavorited
   favBusy.value = true
   try {
-    if (favoriteId.value !== null) {
-      await favoritesApi.remove(favoriteId.value)
+    if (wasFavorited) {
+      await favoritesApi.remove(previousId as number)
       favoriteId.value = null
       toast.success(t('toast.favoriteDeleted'))
     } else {
@@ -241,7 +275,14 @@ async function toggleFavorite() {
       toast.success(t('toast.favoriteAdded', { name: p.name }))
     }
   } catch (e: any) {
-    toast.error(e?.response?.data?.detail ?? t('state.error'))
+    // 回滚到点击前的真实状态。
+    favorited.value = wasFavorited
+    favoriteId.value = previousId
+    // 走 readApiError，不直接读 `response.data.detail`：403 时后端给的是一个
+    // 对象（{code, permission, message}），塞进 toast 会渲染出原始 JSON。
+    // 这个文件里其他所有错误路径（useResource / useCachedFetch）都是这么做的，
+    // 只有这一处漏了。
+    toast.error(readApiError(e).message ?? t('state.error'))
   } finally {
     favBusy.value = false
   }
@@ -265,6 +306,7 @@ const notFound = computed(() => errorStatus.value === 404)
 // pod that is no longer on screen, and clicking the star would delete it.
 watch(pod, () => {
   favoriteId.value = null
+  favorited.value = false
   void syncFavorite()
 }, { immediate: true })
 
@@ -367,7 +409,7 @@ function searchByName() {
       自己补 12px 侧距。日志舞台则是全出血的 —— 长行一路顶到视口右缘。
     -->
     <div class="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-border shrink-0">
-      <Button variant="ghost" size="xs" @click="back" :aria-label="t('pod.backToPods')">
+      <Button variant="ghost" size="xs" class="touch-target" @click="back" :aria-label="t('pod.backToPods')">
         <template #icon>
           <ArrowLeft :size="14" :stroke-width="1.75" />
         </template>
@@ -383,31 +425,42 @@ function searchByName() {
       <!--
         窄屏放不下这一整行（名字 + 判定 + 页签 + 三个动作 ≈ 500px > 390px），
         所以页签在窄屏另起一行：名字那行保住身份串，页签那行保住导航。
+
+        三个 trigger 实测 53~67×36px，间距 `gap-1`（4px）。触屏上 36px 的目标
+        低于 Apple HIG 的 44pt，而它们相邻仅 4px —— 点偏一个就是换页签。
+        `touch-target-y` 上下各扩 4px 到 44px；左右不扩（已经 4px 间隔，
+        四边扩会互相吃掉）。
       -->
       <TabsList class="order-last basis-full sm:order-none sm:basis-auto sm:ml-auto">
-        <TabsTrigger value="logs">{{ t('pod.tabLogs') }}</TabsTrigger>
-        <TabsTrigger value="events">{{ t('pod.tabEvents') }}</TabsTrigger>
-        <TabsTrigger value="details">{{ t('pod.tabDetails') }}</TabsTrigger>
+        <TabsTrigger value="logs" class="touch-target-y">{{ t('pod.tabLogs') }}</TabsTrigger>
+        <TabsTrigger value="events" class="touch-target-y">{{ t('pod.tabEvents') }}</TabsTrigger>
+        <TabsTrigger value="details" class="touch-target-y">{{ t('pod.tabDetails') }}</TabsTrigger>
       </TabsList>
       <div class="flex items-center gap-1 sm:ml-1">
+      <!--
+        不再 :disabled="favBusy"：星标已经是乐观更新（点了立刻亮），锁住按钮
+        会让那一下立刻可见的反馈消失，而剩下的只是防止并发双击 —— 那个由
+        `toggleFavorite` 开头的 `favBusy` 守卫负责。按下去有反应，按不了时
+        界面会自己说（失败回滚 + toast）。
+      -->
       <Button
-        variant="ghost" size="xs" :disabled="favBusy" @click="toggleFavorite"
-        :aria-label="favoriteId !== null ? t('pod.unfavorite') : t('pod.favorite')"
+        variant="ghost" size="xs" class="touch-target" @click="toggleFavorite"
+        :aria-label="favorited ? t('pod.unfavorite') : t('pod.favorite')"
       >
         <template #icon>
           <Star
             :size="14" :stroke-width="1.75"
-            :class="favoriteId !== null ? 'fill-current text-warning-foreground' : ''"
+            :class="favorited ? 'fill-current text-warning-foreground' : ''"
           />
         </template>
       </Button>
-      <Button variant="ghost" size="xs" @click="load" :loading="loading" :aria-label="t('pod.refresh')">
+      <Button variant="ghost" size="xs" class="touch-target" @click="load" :loading="loading" :aria-label="t('pod.refresh')">
         <template #icon>
           <RefreshCw :size="14" :stroke-width="1.75" />
         </template>
       </Button>
       <Button
-        variant="ghost" size="xs"
+        variant="ghost" size="xs" class="touch-target"
         :aria-pressed="ai.open"
         :aria-label="t('pod.aiAnalyze')"
         @click="ai.open ? ai.close() : openAIAnalyzer()"
@@ -564,7 +617,13 @@ function searchByName() {
                       <Clock :size="12" class="inline -mt-0.5" :stroke-width="1.75" />
                       {{ formatRel(ev.last_seen ?? null) }}
                     </span>
-                    <span>×{{ ev.count }}</span>
+                    <!--
+                      和事件页同一个数字同一种写法：那边是
+                      `formatNumber(g.count)`（`×101,455`），这里原来是裸的
+                      `×101455` —— 6 位裸数字在 tabular-nums 下占一整块宽度，
+                      而且要读者自己数位数。
+                    -->
+                    <span>×{{ formatNumber(ev.count) }}</span>
                   </div>
                 </div>
               </div>

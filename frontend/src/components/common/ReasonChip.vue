@@ -119,7 +119,7 @@ const chipClass = computed(() =>
       读解释，结果解释没读到就被丢到另一个页面去了。弹层只放解释文字。
     -->
     <PopoverTrigger
-      class="group relative z-10 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      class="group relative z-10 inline-flex items-center min-h-6 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       :class="chipClass"
       :title="`${term} — ${explainLabel}`"
       :aria-label="ariaLabel"

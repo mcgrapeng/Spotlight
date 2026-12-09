@@ -41,11 +41,24 @@ export const useAiStore = defineStore('ai', () => {
    * reload its context for the new mode.
    */
   const requestId = ref(0)
+  /**
+   * 预填进提问框的问题。
+   *
+   * 分诊板上的「问 AI」入口带着一个已经写好的问题（“为什么这 3 个 Pod 在频繁
+   * 重启？”）—— 那是读者看着屏幕已经知道的东西，让他再打一遍是在把工作推回
+   * 给他。主动性就是这种形状：不是 AI 自己跳出来，而是入口出现在他正在看的
+   * 那一行旁边，而且已经知道该问什么。
+   *
+   * 面板重置时读它一次就清掉 —— 预填只属于**这一次**打开，否则下次从 ⌘J
+   * 进来提问框里还留着一句别人的问题。
+   */
+  const prefill = ref<string | null>(null)
 
   /** Open the panel for a cluster-level question. */
-  function openAsk() {
+  function openAsk(question?: string) {
     mode.value = 'ask'
     pod.value = null
+    prefill.value = question?.trim() ? question.trim() : null
     requestId.value++
     open.value = true
   }
@@ -54,6 +67,7 @@ export const useAiStore = defineStore('ai', () => {
   function openAnalyze(request: AiPodRequest) {
     mode.value = 'analyze'
     pod.value = request
+    prefill.value = null
     requestId.value++
     open.value = true
   }
@@ -62,7 +76,8 @@ export const useAiStore = defineStore('ai', () => {
     open.value = false
     // The excerpt can be hundreds of lines; it does not outlive the panel.
     pod.value = null
+    prefill.value = null
   }
 
-  return { open, mode, pod, requestId, openAsk, openAnalyze, close }
+  return { open, mode, pod, requestId, prefill, openAsk, openAnalyze, close }
 })

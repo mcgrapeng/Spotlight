@@ -5,6 +5,7 @@ import router from './router'
 import { getI18n } from './i18n'
 import { setDayjsLocale } from './utils/dayjs'
 import { initTheme } from './composables/useTheme'
+import { readItem, writeItem } from './lib/safeStorage'
 import './styles/main.css'
 
 const app = createApp(App)
@@ -27,3 +28,30 @@ await setDayjsLocale(i18n.global.locale.value).catch(() => {})
 initTheme()
 
 app.mount('#app')
+
+// 告诉 index.html 里的启动占位：应用已经挂上去了，可以收起来。
+// 放最后 —— 写在 mount 之前的话，一旦 mount 本身抛错，页面就会显示
+// 「已启动」而实际是空白，比显示占位更糟。
+document.documentElement.classList.add('app-booted')
+
+// 一次重载的记录。它必须活得比一次页面会话长（否则刷新后又是第一次）、
+// 又不能长到跨会话（否则用户下次真遇到发版时不会自动重试）—— sessionStorage
+// 正好是这个跨度。
+const RETRY_KEY = 'spotlight:preload-retried'
+
+// 路由懒加载失败：发版之后旧 index.html 指向的 chunk hash 已经不存在了，
+// 浏览器把这次 import 拒掉，而 vue-router 会把这个失败当成一次导航失败
+// —— 页面停在原地，什么都不说。值班的人看到的，是一个点了没反应的应用。
+//
+// 只处理「chunk 加载失败」这一种（`vite:preloadError`），不是所有 Promise
+// 拒绝：后者包括业务代码自己的未捕获异常，那些该留给 error boundary 和
+// 控制台，不该被一个重载按钮糊过去。
+window.addEventListener('vite:preloadError', (event) => {
+  // eslint-disable-next-line no-console
+  console.error('[spotlight] 资源加载失败', event)
+  // 一次重载（而不是无限重载）：刷完还是坏的，说明不是陈旧 hash 的问题，
+  // 再刷也是白刷。
+  if (readItem('session', RETRY_KEY)) return
+  writeItem('session', RETRY_KEY, '1')
+  window.location.reload()
+})

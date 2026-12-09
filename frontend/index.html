@@ -28,9 +28,78 @@
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Spotlight · 集群驾驶舱</title>
+    <!--
+      启动失败时的静默降级。
+      这段样式只服务于 #app 里那段占位内容（见 <body>），而它只应该在
+      应用没挂载上时可见。单独写而不依赖 main.css：真到要靠它的时候，
+      那份 CSS 可能恰恰是没加载成功的那一份。
+    -->
+    <style>
+      #app > .boot-fallback { display: none; }
+      html:not(.app-booted) #app > .boot-fallback { display: flex; }
+      .boot-fallback {
+        min-height: 100vh; flex-direction: column; align-items: center;
+        justify-content: center; gap: 12px; padding: 24px; text-align: center;
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC',
+                     'Microsoft YaHei', 'Segoe UI', sans-serif;
+        background: #0B0E13; color: #A6ADB9;
+      }
+      .boot-fallback h1 { margin: 0; font-size: 16px; font-weight: 600; color: #EEF1F5; }
+      .boot-fallback p { margin: 0; max-width: 32rem; font-size: 13px; line-height: 1.6; }
+      .boot-fallback button {
+        margin-top: 4px; padding: 8px 16px; border: 1px solid #2B323D;
+        border-radius: 8px; background: #151A22; color: #EEF1F5;
+        font: inherit; font-size: 13px; cursor: pointer;
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <!--
+      启动占位。
+
+      Vue 的 `app.mount('#app')` 会先清空容器，所以这段内容在应用正常挂载
+      后自动消失。留着它是因为另一种情况：`main.ts` 那个 chunk 没下载下来
+      （内网发版后旧 index.html 指向已删除的 hash、被代理拦了、磁盘满了），
+      或者 storage / i18n 在 mount 之前抛了 —— 这些情况下页面是一个纯白的
+      `#app`，没有错误提示，没有重试，也没有「你还能做什么」。
+
+      `html.app-booted` 由 main.ts 在 mount 之后加；没加上就意味着没启动成功，
+      于是占位内容显形。这比超时检测可靠：它是一个事实，不是一个估计。
+
+      文案双语并列：读到这里的人浏览器语言未知，而 i18n 正是没启动的那部分。
+    -->
+    <div id="app">
+      <div class="boot-fallback">
+        <h1>Spotlight 没有启动成功 · Spotlight failed to start</h1>
+        <p>
+          界面资源没有加载完成。刷新通常能恢复；如果反复出现，可能是正在发版或网络被拦截。
+        </p>
+        <p>
+          The interface did not finish loading. A reload usually fixes it; if it keeps
+          happening, a deploy may be in progress or something is blocking the request.
+        </p>
+        <button type="button" onclick="window.location.reload()">
+          重新载入 · Reload
+        </button>
+      </div>
+    </div>
+    <!--
+      没有 JS 就什么都干不了：没有降级界面可言（这整个应用都在 JS 里），
+      但至少要说清这是「需要开启 JS」，而不是「你的网络断了」或「服务挂了」——
+      后两者会把读者引去查错的方向。
+    -->
+    <noscript>
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;background:#0B0E13;color:#A6ADB9;">
+        <h1 style="margin:0;font-size:16px;font-weight:600;color:#EEF1F5;">Spotlight 需要启用 JavaScript</h1>
+        <p style="margin:0;max-width:32rem;font-size:13px;line-height:1.6;">
+          Spotlight 是一个纯前端应用，禁用 JavaScript 时无法显示任何界面。请在浏览器设置里启用后刷新。
+        </p>
+        <p style="margin:0;max-width:32rem;font-size:13px;line-height:1.6;">
+          Spotlight is a client-side app and cannot render with JavaScript disabled.
+          Enable it in your browser settings, then reload.
+        </p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

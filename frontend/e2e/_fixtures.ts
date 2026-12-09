@@ -162,6 +162,16 @@ export async function installApiMocks(page: Page) {
             container: 'web', severity: 'error' },
           { timestamp: '2024-01-01T00:00:05Z', content: 'recovered',
             container: 'web', severity: 'info' },
+          // trace_id 竖条和 JSON 字段芯片都是「命中区只有 4px / 22px」那批
+          // 修复的对象，而它们只在数据里真的有 trace_id / JSON 时才渲染。
+          // 没有这两行的话，a11y 门禁里的 target-size 对它们就是空转 ——
+          // 实测过：故意把竖条改回 w-1，门禁照样全绿。
+          { timestamp: '2024-01-01T00:00:06Z',
+            content: 'span=7943b18c-03b1-4d5e-9a4c-2f1e8c7d6b05 done',
+            container: 'web', severity: 'info' },
+          { timestamp: '2024-01-01T00:00:07Z',
+            content: '{"event":"tick","at":"2024-01-01T00:00:07Z","requestId":"r-1","actor":"cron","status":"ok","elapsedMs":12,"tools":[],"toolFailures":0}',
+            container: 'web', severity: 'info' },
         ],
       }),
     }),

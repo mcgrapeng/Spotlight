@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
@@ -34,6 +34,65 @@ const mobileOpen = ref(false)
 const isMobile = useMediaQuery('(max-width: 767px)')
 const mainEl = ref<HTMLElement | null>(null)
 
+/**
+ * 悬停意图：鼠标掠过轨不该把侧栏闪开。
+ *
+ * CSS 里那 120ms 的 `transition-delay` 只是**推迟展开的起点**，不是取消：
+ * 鼠标横穿屏幕时在轨上停了 120ms 以上（横穿 52px 只要几十毫秒，但停顿、
+ * 减速、或者从左缘出发都会超过），侧栏照样展开一次。所以需要一个真正的
+ * 「取消未完成的展开」：指针进来时起一个定时器，到点才加 `.rail-open`；
+ * 指针在到点之前离开就把它清掉 —— 掠过完全不展开。
+ *
+ * 指针**已经在**轨上时移出去再移回来（读者在轨里上下移动）不算掠过，所以
+ * 只在「从外部进入」时计时。
+ *
+ * 键盘用户不受影响：Tab 进侧栏时 `focusin` 直接展开（没有指针，就没有
+ * “掠过”这回事）。`.rail-open` 与 `.rail:hover` 的样式等价（见 main.css）。
+ */
+const railOpen = ref(false)
+let railTimer: ReturnType<typeof setTimeout> | null = null
+/** The pointer is inside the rail right now. */
+let railHovering = false
+
+const RAIL_INTENT_MS = 120
+
+function onRailEnter() {
+  railHovering = true
+  // 已经在展开中就什么都不做：指针在轨里从一项移到另一项时 `pointerenter`
+  // 会再触发一次，而重起定时器会把一个**已经在进行中**的展开推迟到又
+  // 120ms 之后 —— 读者看到的是面板“卡了一下才出来”。
+  if (railOpen.value || railTimer) return
+  railTimer = setTimeout(() => {
+    railTimer = null
+    railOpen.value = true
+  }, RAIL_INTENT_MS)
+}
+
+function onRailLeave() {
+  railHovering = false
+  if (railTimer) {
+    clearTimeout(railTimer)
+    railTimer = null
+  }
+  railOpen.value = false
+}
+
+function onRailFocusIn() {
+  railOpen.value = true
+}
+
+function onRailFocusOut(e: FocusEvent) {
+  // 焦点在轨内部移动（Tab 在几个导航项之间）不算离开。
+  const next = e.relatedTarget as Node | null
+  const el = e.currentTarget as HTMLElement
+  if (next && el.contains(next)) return
+  if (!railHovering) railOpen.value = false
+}
+
+onUnmounted(() => {
+  if (railTimer) clearTimeout(railTimer)
+})
+
 // ponytail: 换页之后把焦点交给主内容。
 //
 // <main> 有 tabindex="-1"（skip link 需要它），但之前没有任何代码在换页
@@ -43,6 +102,34 @@ const mainEl = ref<HTMLElement | null>(null)
 watch(
   () => route.path,
   () => { void nextTick(() => mainEl.value?.focus()) },
+)
+
+/**
+ * 换页之后播报新页面的标题。
+ *
+ * 焦点移到 `<main>` 只解决了「下一次 Tab 从正文开始」，而读屏用户听到的是
+ * 焦点落在哪：**「主区域」**（landmark 名），不是「我到了 Pod 列表」。他按完
+ * 侧边栏的一条链接，页面换了，却没有任何东西说换到了哪里 —— 而 `document.title`
+ * 是有值的（router/index.ts 的 `applyTitle`），只是没人读它。
+ *
+ * 所以这里把标题放进一个 polite live region。`polite` 而不是 `assertive`：换页
+ * 播报不应该抢断读者正在听的内容。
+ *
+ * **清空再写。** 连续两次导航到同名页面（Pod A → Pod B，`path` 变了但标题都是
+ * 「Pod 详情」）时，live region 的文本没变 → 不播报。所以先置空一个 tick 再写
+ * 新值，让它当成一次变化。`route.fullPath` 作为 key：query 变化（筛选、深链）
+ * 也会换标题。
+ */
+const announcement = ref('')
+watch(
+  () => route.fullPath,
+  () => {
+    announcement.value = ''
+    void nextTick(() => {
+      const key = route.meta.titleKey as string | undefined
+      announcement.value = key ? t(key) : document.title
+    })
+  },
 )
 
 useKeyboardShortcuts(() => [
@@ -95,8 +182,13 @@ useKeyboardShortcuts(() => [
         <nav
           id="sidebar-nav"
           tabindex="-1"
-          class="group absolute inset-y-0 left-0 z-30 w-[52px] overflow-hidden bg-sidebar transition-[width] ease-app dur-base hover:w-[184px] hover:delay-[120ms] hover:border-r hover:border-sidebar-border hover:shadow-[0_0_0_1px_hsl(var(--sidebar-border)),0_18px_40px_-12px_rgba(0,0,0,0.45)]"
+          class="group rail absolute inset-y-0 left-0 z-30 w-[52px] overflow-hidden bg-sidebar transition-[width] ease-app dur-base"
+          :class="railOpen && 'rail-open'"
           :aria-label="t('nav.main')"
+          @pointerenter="onRailEnter"
+          @pointerleave="onRailLeave"
+          @focusin="onRailFocusIn"
+          @focusout="onRailFocusOut"
         >
           <AppSidebar :collapsed="true" />
         </nav>
@@ -130,4 +222,10 @@ useKeyboardShortcuts(() => [
     @close="mobileOpen = false"
     @open-palette="emit('open-palette')"
   />
+
+  <!--
+    换页播报。见上面 `announcement` 的注释：焦点移到 main 之后，读屏只念
+    landmark 名，不说到了哪一页。
+  -->
+  <div class="sr-only" aria-live="polite" aria-atomic="true">{{ announcement }}</div>
 </template>

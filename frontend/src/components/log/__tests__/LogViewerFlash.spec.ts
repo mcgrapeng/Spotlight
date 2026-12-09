@@ -18,6 +18,9 @@ function line(severity: string, content: string): LogLineOut {
 beforeEach(() => {
   i18n.global.locale.value = 'zh-CN'
   vi.useRealTimers()
+  // 面板把筛选存在 sessionStorage（见 LogViewer 的「筛选持久化」），而这个
+  // 文件和 LogViewer.spec.ts 用同一个默认键 —— 不清就是跨文件串状态。
+  sessionStorage.clear()
 })
 
 function mountViewer(lines: LogLineOut[]) {

@@ -51,6 +51,9 @@ export default {
     nodesUnreadable: 'node info not readable',
     refresh: 'Refresh',
     refreshFailed: 'Refresh failed — still showing the last snapshot',
+    // The old snapshot stays on screen across a namespace switch (see
+    // staleScope) but no longer describes the current scope — say so.
+    switchingScope: 'Switching scope — still showing {scope}',
     actionRequired: 'More to handle',
     actionHint: 'Follow a link to investigate',
     actionFailedPods: '{count} Failed pods',
@@ -73,6 +76,12 @@ export default {
     heroAllClearHint: 'Nothing needs your attention',
     heroRunningFact: '{running} / {total} pods are Running',
     heroOpen: 'Take a look',
+    // The "Ask AI" entry on the triage board. The prefilled question has to be
+    // this action item's own words — "what happened" hands the work back.
+    askAi: 'Ask AI',
+    askAiAbout: 'Ask AI: {topic}',
+    askAiQuestionWhy: '{topic} — why?',
+    askAiQuestionWhat: '{topic} — what does that mean?',
     phaseDistribution: 'Pod phase distribution',
     actionFrequentRestartsDetail: 'Sorted by restarts, worst first',
     restartLeadGap: '{count} more than 2nd place',
@@ -175,6 +184,22 @@ export default {
     loading: 'Loading nodes…',
     emptyTitle: 'No nodes',
     emptyDescription: 'This cluster has not registered any node yet',
+    // Finding the NotReady one among 50 nodes used to mean scrolling — while
+    // the stat card at the top already said "2 not ready" with no way to see
+    // them.
+    filtersLabel: 'Filter nodes',
+    filterByStatus: 'Filter by status',
+    filterAll: 'All',
+    filterReady: 'Ready',
+    filterNotReady: 'Not ready',
+    searchPlaceholder: 'Search name, role, OS…',
+    searchLabel: 'Search nodes',
+    clearSearch: 'Clear search',
+    clearFilters: 'Clear filters',
+    // "No match" is NOT "this cluster has no nodes" — the latter is a false
+    // statement about the cluster.
+    emptyFilteredTitle: 'No matching nodes',
+    emptyFilteredDescription: 'The current filter matches none of the {total} nodes.',
     // A filtered node list is not "this cluster has no nodes". The two
     // need different words and different exits, or the reader mistakes a
     // permission problem for a fact about the cluster.
@@ -236,6 +261,15 @@ export default {
     refresh: 'Refresh',
     filterByType: 'Filter by type',
     filterAll: 'All',
+    // A pull returns up to 1000 events and this page could only filter by
+    // type — finding "that ImagePullBackOff pod" meant Ctrl+F or scrolling.
+    searchPlaceholder: 'Search reason, message, object…',
+    searchLabel: 'Search events',
+    clearSearch: 'Clear search',
+    // "No match" is NOT "no events in this namespace" — the latter is a false
+    // statement about the cluster.
+    emptySearchTitle: 'No matching events',
+    emptySearchDescription: '"{query}" matches nothing in the latest {total} events. Events are kept for a limited time, so older ones are already gone.',
     showingLatest: 'Showing the latest {count} events',
     // The sidebar badge counts the last 5 minutes; this page lists every
     // Warning. Stating both side by side means the reader never has to guess
@@ -553,10 +587,14 @@ export default {
     logAnalysisTitle: 'AI log analysis',
     logAnalysisDescription: 'Send a log excerpt to an AI model to find the root cause',
     logExcerpt: 'Log excerpt (last {lines} lines / {count} chars)',
+    // How much to send is the reader's call: less when the logs hold
+    // something sensitive, more when hunting an OOMKilled from three hours ago.
+    excerptSizeLabel: 'Choose how many log lines to send to the model',
     aiAnalyze: 'AI analysis',
     analyzing: 'AI is analyzing…',
     analyze: 'Analyze',
     stop: 'Stop',
+    retry: 'Retry',
     // The scope changed while the panel was open: the snapshot was taken for
     // the old one, so asking with it answers about the wrong scope.
     scopeStale: 'The cluster or namespace changed, so this context is stale. Reopen the panel to ask again.',
@@ -642,6 +680,23 @@ export default {
     banner: 'You are offline — this is the data from before the connection dropped',
     bannerSeconds: '{seconds}s ago',
     bannerMinutes: '{minutes} min ago',
+  },
+  // "How old is what is on screen" — list pages used to say nothing after a
+  // disconnect, so the reader took the stale snapshot as the current truth.
+  stale: {
+    seconds: 'Data updated {seconds}s ago',
+    minutes: 'Data updated {minutes} min ago',
+    refreshFailed: 'Refresh failed — still showing the last data',
+  },
+  // Degradation UI when a render error is caught by the error boundary.
+  // "Something went wrong" is not enough: the reader needs to know what they
+  // can DO — reload, or navigate away via the sidebar.
+  fatal: {
+    title: 'This page hit a problem',
+    body: 'This is a fault in the interface, not in the cluster. Reloading usually clears it.',
+    reload: 'Reload',
+    navStillWorks: 'The sidebar still works — you can go look at another page first.',
+    unhandled: 'A background operation did not finish. The rest of the interface is unaffected.',
   },
   cluster: {
     select: 'Select cluster',
@@ -753,10 +808,17 @@ export default {
     localTime: 'Local time {tz}',
     localTimeHint: 'The time column shows this machine\u2019s time zone',
     windowFull: 'window holds the last {lines} lines',
-    loadEarlier: 'Load earlier',
+    // ponytail: say how much it fetches. This widens the backfill window from
+    // 500 lines to the backend's 5000-line cap, and it is offered only ONCE —
+    // the button disappears afterwards. Say so before the click, not after.
+    loadEarlier: 'Load earlier (up to 5000 lines)',
     live: 'Live',
     paused: 'Paused',
     disconnected: 'Disconnected',
+    // 403: neither paused nor disconnected. Retrying does not grant
+    // permission, and "Disconnected" sends the reader to check the network —
+    // the wrong direction.
+    denied: 'No permission to read',
     scrollHint: 'Scroll down for the latest',
     autoFollow: 'Auto-follow',
     help: {

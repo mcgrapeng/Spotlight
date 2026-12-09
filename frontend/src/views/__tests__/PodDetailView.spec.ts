@@ -37,6 +37,10 @@ vi.mock('@/api/endpoints', () => ({
   },
 }))
 
+vi.mock('vue-sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+
 vi.mock('@/composables/usePodLogs', async () => {
   const { ref } = await import('vue')
   // One shared ref, so a test can put real lines on the panel before mounting.
@@ -53,6 +57,7 @@ vi.mock('@/composables/usePodLogs', async () => {
 import PodDetailView from '../PodDetailView.vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAiStore } from '@/stores/ai'
+import { toast } from 'vue-sonner'
 import { getI18n } from '@/i18n'
 
 const i18n = getI18n()
@@ -100,6 +105,77 @@ describe('PodDetailView', () => {
     expect(favoritesApi.add).toHaveBeenCalledWith(expect.objectContaining({
       resource_type: 'pod', name: 'cache-001', namespace: 'default',
     }))
+  })
+
+  // 乐观更新：星标必须**在请求回来之前**就亮。请求还没 settle 时就能看到
+  // 「取消收藏」这个名字，说明界面已经变了。
+  it('lights the star before the request settles', async () => {
+    const { favoritesApi } = await import('@/api/endpoints')
+    let resolveAdd: (v: any) => void = () => {}
+    ;(favoritesApi.add as any).mockImplementationOnce(
+      () => new Promise((r) => { resolveAdd = r }),
+    )
+    const wrapper = mount(PodDetailView, {
+      global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n, createPinia()] },
+    })
+    await flushPromises()
+
+    await wrapper.find('button[aria-label="收藏"]').trigger('click')
+    // 没有 await flushPromises —— 请求仍然悬着。
+    expect(wrapper.find('button[aria-label="取消收藏"]').exists()).toBe(true)
+
+    resolveAdd({ id: 7 })
+    await flushPromises()
+  })
+
+  // 失败必须回滚到**点击前**的状态，而不只是「变回未收藏」：一个已经收藏的
+  // Pod 取消失败，回滚成「未收藏」就是一句假话，而且再点一次会重复创建。
+  it('rolls back to the pre-click state when the request fails', async () => {
+    const { favoritesApi } = await import('@/api/endpoints')
+    ;(favoritesApi.list as any).mockResolvedValueOnce([
+      { id: 42, resource_type: 'pod', name: 'cache-001', namespace: 'default', cluster: 'demo-cluster', note: '' },
+    ])
+    ;(favoritesApi.remove as any).mockRejectedValueOnce(new Error('boom'))
+
+    const wrapper = mount(PodDetailView, {
+      global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n, createPinia()] },
+    })
+    await flushPromises()
+    // 已经收藏。
+    expect(wrapper.find('button[aria-label="取消收藏"]').exists()).toBe(true)
+
+    await wrapper.find('button[aria-label="取消收藏"]').trigger('click')
+    await flushPromises()
+
+    // 删除失败 —— 必须还是「已收藏」，而不是回到「未收藏」。
+    expect(wrapper.find('button[aria-label="取消收藏"]').exists()).toBe(true)
+    expect(favoritesApi.remove).toHaveBeenCalledWith(42)
+  })
+
+  // 权限拒绝时后端的 detail 是一个对象（{code, permission, message}）。
+  // 直接把它塞进 toast，读者看到的是原始 JSON —— 这个文件里其他所有错误
+  // 路径都走 readApiError，只有收藏这一处漏了。
+  it('says the backend sentence, not raw JSON, when a permission denial rejects the add', async () => {
+    const { favoritesApi } = await import('@/api/endpoints')
+    ;(favoritesApi.add as any).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: {
+        status: 403,
+        data: { detail: { code: 'forbidden', permission: 'pods.logs', message: '需要 pods.logs 权限' } },
+      },
+    })
+
+    const wrapper = mount(PodDetailView, {
+      global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n, createPinia()] },
+    })
+    await flushPromises()
+
+    await wrapper.find('button[aria-label="收藏"]').trigger('click')
+    await flushPromises()
+
+    const message = (toast.error as any).mock.calls.at(-1)?.[0] as string
+    expect(message).toBe('需要 pods.logs 权限')
+    expect(message).not.toContain('{')
   })
 
   it('gives the pod name a one-line, monospace treatment so it cannot eat the log', async () => {

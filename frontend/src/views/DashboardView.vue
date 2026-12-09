@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { RefreshCw, AlertCircle, Activity, AlertTriangle, ChevronRight, Inbox } from '@lucide/vue'
+import { RefreshCw, AlertCircle, Activity, AlertTriangle, ChevronRight, Inbox, Bot } from '@lucide/vue'
 import { podsApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
+import { useAiStore } from '@/stores/ai'
 import { useCachedFetch } from '@/composables/useCachedFetch'
+import { useRefreshOnVisible } from '@/composables/useRefreshOnVisible'
 import { useRelativeTime } from '@/composables/useRelativeTime'
 import PageHeader from '@/components/common/PageHeader.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
@@ -28,6 +30,7 @@ const { t } = useI18n()
 const { formatRel } = useRelativeTime()
 
 const cluster = useClusterStore()
+const ai = useAiStore()
 const stats = ref<DashboardOut | null>(null)
 // The cluster/namespace the snapshot on screen belongs to.
 const statsTarget = ref<string>('')
@@ -100,6 +103,26 @@ const statsFetch = useCachedFetch<DashboardOut>({
   ttlMs: 30_000,
 })
 
+/**
+ * 屏幕上那份快照是不是正在被换成另一个范围。
+ *
+ * 换**集群**必须清空快照：集群 A 的数字挂在集群 B 的名字下是一句假话，
+ * 而且切换本身就是在说「我要看另一个集群」。
+ *
+ * 换**命名空间**不清空：同集群内换命名空间，读者要看的是「这个范围里还有
+ * 什么」，而旧快照和那个问题的答案往往相关（他刚才看到 3 个 Pod 在重启，
+ * 现在想知道换个 namespace 情况如何）。清空它会让整屏瞬间变成空白 ——
+ * 而 `usePodList` 刻意不这么做（「Do NOT empty `data` here」，同一个论证）。
+ * 所以这里保留快照，用这个 ref 把它标成「正在换成 X」。
+ *
+ * 非 null 时界面上那份快照**不属于**当前顶栏选中的范围，必须说出来 ——
+ * 否则读者会把上一个 namespace 的数字当成现在这个的。
+ *
+ * 存的是**旧**范围的 namespace（提示要说的是「下面仍是 X 的数据」），不是新
+ * 目标 —— 写反了提示就指向了读者刚切过去的那个范围。
+ */
+const staleScope = ref<string | null>(null)
+
 // ponytail: load() now ACTUALLY USES useCachedFetch. Cache hit → 0 network,
 // miss → fetch + cache. silent=true → bypass cache (user wants fresh).
 async function load(silent = false) {
@@ -111,13 +134,25 @@ async function load(silent = false) {
   statsFetch.rekey(target)
   error.value = null
   refreshError.value = null
-  // A different cluster/namespace is a DIFFERENT snapshot. Keeping the old
-  // one on screen showed cluster A's numbers under cluster B's name — and
-  // the error state never fired, because `stats` was still set.
   const targetChanged = target !== statsTarget.value
+  // `statsTarget` 是 `dashboard:<cluster>:<ns>`，所以要按段比 —— 集群名在
+  // **第二段**。写成 `startsWith(cluster + ':')` 会恒为 false（开头是
+  // 'dashboard:'），于是每次切换都被当成换集群，而换集群的分支会清空快照：
+  // 换命名空间时整屏空白又回来了。
+  const prevCluster = statsTarget.value.split(':')[1] ?? ''
+  const clusterChanged = statsTarget.value !== '' && prevCluster !== cluster.activeCluster
   if (targetChanged) {
-    stats.value = null
-    lastRefreshed.value = null
+    // 只在换集群时清空（见 staleScope 的注释）。换命名空间保留快照。
+    if (clusterChanged) {
+      stats.value = null
+      lastRefreshed.value = null
+      staleScope.value = null
+    } else if (stats.value !== null) {
+      // 屏幕上真有快照才需要标 —— 没快照时界面已经是 loading / 错误页。
+      // 记下旧范围的 namespace：`statsTarget` 还是旧的（下面才覆盖）。
+      const oldNs = statsTarget.value.split(':')[2] ?? '_all'
+      staleScope.value = oldNs === '_all' ? t('namespace.all') : oldNs
+    }
     statsTarget.value = target
   }
   if (silent) {
@@ -129,6 +164,7 @@ async function load(silent = false) {
       if (ok) {
         lastRefreshed.value = new Date()
         loadError.value = null
+        staleScope.value = null
       } else if (stats.value === null) {
         // No snapshot on screen: this has to be the error page. `refreshError`
         // is rendered only inside the `stats` branch, so a failure without a
@@ -155,6 +191,7 @@ async function load(silent = false) {
         stats.value = v
         lastRefreshed.value = new Date()
         loadError.value = null
+        staleScope.value = null
       }
     } finally {
       loading.value = false
@@ -169,6 +206,12 @@ onMounted(() => {
 onUnmounted(() => {
   if (autoTimer) clearInterval(autoTimer)
 })
+
+// 切回标签页时补刷。后台标签页的定时器会被浏览器节流到 1 分钟甚至更久，
+// 切走 20 分钟回来时右上角写的仍是那个旧的绝对时刻 —— 而它是这一屏唯一的
+// 新鲜度信号。`autoRefresh` 是静默的：失败时快照留在屏幕上，只把「更新于」
+// 停在最后一次成功的那一秒。
+useRefreshOnVisible({ refresh: autoRefresh })
 watch(() => cluster.activeCluster, () => load())
 watch(() => cluster.activeNamespace, () => load(true))
 
@@ -343,6 +386,26 @@ const actionItems = computed<Array<{
 // 主位放的是这一项的数字，48px 配数字，配短语太浪费 —— 「3 个 Pod 频繁
 // 重启」七个中文字在手机上折两行，把整屏往下推。
 const heroAction = computed(() => actionItems.value[0] ?? null)
+
+/**
+ * 从一条行动项生成一个已经写好的问题。
+ *
+ * 预填的问题必须是**这一条**的，不能是「发生了什么」这种空话 —— 空话等于
+ * 把工作推回给读者。行动项的 `label` 已经是一句完整的话（“3 个 Pod 频繁
+ * 重启”），而读者想知道的是「为什么」，所以直接接上去。
+ *
+ * 只对能问出“为什么”的类型开放：节点没就绪是集群基础设施问题，而
+ * 「为什么有 25 条告警」不是一个有答案的问题（告警本身已经是答案）。
+ * 所以只有 Pod 相关的两类带这个入口。
+ */
+function askAbout(item: { label: string; link: ActionLink }): void {
+  const isPodTopic = item.link.name === 'pods'
+  ai.openAsk(
+    isPodTopic
+      ? t('dashboard.askAiQuestionWhy', { topic: item.label })
+      : t('dashboard.askAiQuestionWhat', { topic: item.label }),
+  )
+}
 const heroTitle = computed(() => heroAction.value?.label ?? t('dashboard.heroAllClear'))
 const heroDetail = computed(() => heroAction.value?.detail ?? t('dashboard.heroAllClearHint'))
 const heroMetric = computed(() => heroAction.value?.metric ?? null)
@@ -447,6 +510,22 @@ const recentActivity = computed(() => {
     </PageHeader>
 
     <!--
+      ponytail: 换命名空间时旧快照留在屏上（见 staleScope），而它不属于顶栏
+      选中的范围了。必须说清「下面这些数字属于哪个范围」，否则读者会把上一
+      个 namespace 的数当成刚切过去的那个 —— 和「把权限问题说成 0 个 Pod」
+      是同一类错误：界面上有一个真数字，但它说的不是读者以为的那件事。
+    -->
+    <div
+      v-if="staleScope"
+      class="mb-3 flex items-center gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning"
+      role="status"
+      aria-live="polite"
+    >
+      <RefreshCw :size="13" :stroke-width="1.75" class="shrink-0 animate-spin" aria-hidden="true" />
+      <span>{{ t('dashboard.switchingScope', { scope: staleScope }) }}</span>
+    </div>
+
+    <!--
       分诊板：这一屏只回答「先看谁」。
 
       原来是两张卡：一张 48px 大数字的 hero（左边数字、右边阶段条，中间空
@@ -454,34 +533,64 @@ const recentActivity = computed(() => {
       唯一的光标 + 被灯照亮的那一行；其余行动项按严重度排在下面；阶段分布
       收成板底的一条。密度上去了，焦点更准。
     -->
-    <section class="mb-4 rounded-card border border-border bg-card overflow-hidden">
-      <router-link
-        v-if="heroAction"
-        :to="heroAction.link"
-        class="relative flex items-center gap-3 px-4 py-3 border-b border-border lamp-row transition-colors ease-app dur-fast hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
-        <span class="next-cursor" aria-hidden="true" />
-        <span
-          class="acuity-cell"
-          :class="heroAction.severity === 'critical' ? 'bg-error' : 'bg-warning'"
-          aria-hidden="true"
-        />
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-semibold text-foreground">{{ heroTitle }}</div>
-          <div class="text-xs text-muted-foreground truncate">{{ heroDetail }}</div>
-        </div>
-        <span
-          v-if="heroMetric"
-          :key="heroValueKey"
-          class="font-mono tabular-nums text-2xl md:text-3xl font-bold tracking-tight shrink-0"
-          :class="[heroTone, heroValueKey > 0 ? 'animate-value-in' : '']"
-        >{{ heroMetric.value }}</span>
-        <span v-if="heroMetric" class="text-xs text-muted-foreground shrink-0">{{ heroMetric.unit }}</span>
-        <span class="inline-flex items-center gap-1 text-xs font-medium text-foreground shrink-0">
-          {{ t('dashboard.heroOpen') }}
-          <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
-        </span>
-      </router-link>
+    <section
+      class="mb-4 rounded-card border border-border bg-card overflow-hidden"
+      :class="staleScope && 'stale-dim'"
+    >
+      <!--
+        ponytail: 「问 AI」入口。
+
+        产品定位是「会替你想事情的驾驶舱」，但 AI 面板只能被**叫出来** ——
+        ⌘J、⌘K、侧栏按钮、Pod 详情的按钮，全都要读者先想到「我要问 AI」。
+        而分诊板恰恰是他看着一行数字、最想知道「为什么」的时刻。
+
+        所以入口放在这一行旁边，而且带着一个已经写好的问题（预填进提问框，
+        读者可以改）。这不是 AI 自己跳出来 —— 主动性是「入口出现在该出现的
+        地方」，不是弹窗。
+
+        合法嵌套：行动行本身是一个 router-link，按钮不能嵌在里面（<a> 里放
+        <button> 是非法交互）。所以这里用和事件页同一套「拉长链接」：容器是
+        relative，链接用 ::after 铺满整行，按钮 z-10 浮在它上面。DOM 里仍然
+        只有一个链接、一个按钮。
+      -->
+      <div v-if="heroAction" class="relative flex items-stretch border-b border-border lamp-row">
+        <router-link
+          :to="heroAction.link"
+          class="relative flex flex-1 min-w-0 items-center gap-3 px-4 py-3 transition-colors ease-app dur-fast hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring after:absolute after:inset-0 after:content-['']"
+        >
+          <span class="next-cursor" aria-hidden="true" />
+          <span
+            class="acuity-cell"
+            :class="heroAction.severity === 'critical' ? 'bg-error' : 'bg-warning'"
+            aria-hidden="true"
+          />
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-semibold text-foreground">{{ heroTitle }}</div>
+            <div class="text-xs text-muted-foreground truncate">{{ heroDetail }}</div>
+          </div>
+          <span
+            v-if="heroMetric"
+            :key="heroValueKey"
+            class="font-mono tabular-nums text-2xl md:text-3xl font-bold tracking-tight shrink-0"
+            :class="[heroTone, heroValueKey > 0 ? 'animate-value-in' : '']"
+          >{{ heroMetric.value }}</span>
+          <span v-if="heroMetric" class="text-xs text-muted-foreground shrink-0">{{ heroMetric.unit }}</span>
+          <span class="inline-flex items-center gap-1 text-xs font-medium text-foreground shrink-0">
+            {{ t('dashboard.heroOpen') }}
+            <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
+          </span>
+        </router-link>
+        <button
+          type="button"
+          class="relative z-10 self-center mr-3 shrink-0 inline-flex items-center gap-1.5 min-h-6 rounded-md border border-border bg-background px-2 py-1 text-xs text-muted-foreground transition-colors ease-app dur-fast hover:text-foreground hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          :aria-label="t('dashboard.askAiAbout', { topic: heroTitle })"
+          :title="t('dashboard.askAiAbout', { topic: heroTitle })"
+          @click="askAbout(heroAction)"
+        >
+          <Bot :size="13" :stroke-width="1.75" aria-hidden="true" />
+          <span class="hidden sm:inline">{{ t('dashboard.askAi') }}</span>
+        </button>
+      </div>
       <div v-else class="px-4 py-3 border-b border-border">
         <div class="text-sm font-semibold" :class="heroTone">{{ heroTitle }}</div>
         <p class="text-xs text-muted-foreground mt-0.5">{{ heroDetail }}</p>

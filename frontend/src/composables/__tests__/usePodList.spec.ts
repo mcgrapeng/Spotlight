@@ -9,7 +9,12 @@ vi.mock('@/api/endpoints', () => ({
 }))
 
 describe('usePodList', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // 本地快照存在 localStorage（见 usePodList 的 hydrate）—— 不清的话上一个
+    // 用例写下的缓存会被下一个用例读到，而它会跳过网络直接返回。
+    try { localStorage.clear() } catch { /* no storage in this env */ }
+  })
   // Fake timers must never leak: a test that throws before its own cleanup
   // would otherwise leave the next one waiting on timers that never fire.
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
@@ -178,5 +183,124 @@ describe('usePodList', () => {
     releaseA({ total: 99, items: [] })        // stale reply lands late
     await new Promise((r) => setTimeout(r, 5))
     expect(data.value.total).toBe(2)
+  })
+})
+
+/**
+ * 断网之后这张表以前会静静停在上一次的数据上，而屏幕上**没有任何东西**说
+ * 它有多旧 —— 读者会把自己看到的那一版当成现在的真相。
+ */
+describe('usePodList — 本地快照与陈旧提示', () => {
+  const KEY = 'cached:pods:c1:ns:'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    try { localStorage.clear() } catch { /* no storage in this env */ }
+  })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+  function refs() {
+    return {
+      cluster: ref<string | null>('c1'),
+      namespace: ref<string | null>('ns'),
+      search: ref(''),
+    }
+  }
+
+  const ROWS = { total: 2, items: [{ name: 'a' }, { name: 'b' }] } as any
+
+  it('writes a snapshot after a successful load', async () => {
+    vi.mocked(podsApi.list).mockResolvedValue(ROWS)
+    usePodList(refs())
+    await vi.waitFor(() => expect(localStorage.getItem(KEY)).not.toBeNull())
+    const env = JSON.parse(localStorage.getItem(KEY)!)
+    expect(env.value.total).toBe(2)
+    expect(typeof env.ts).toBe('number')
+  })
+
+  it('shows the cached rows when the network is down', async () => {
+    // 先成功一次把快照写进去。
+    vi.mocked(podsApi.list).mockResolvedValue(ROWS)
+    const first = usePodList(refs())
+    await vi.waitFor(() => expect(first.data.value.total).toBe(2))
+    first.reload() // not needed, just to keep the instance alive
+    await new Promise((r) => setTimeout(r, 5))
+
+    // 换一个实例（等于重新进页面），这次网络断了。
+    vi.mocked(podsApi.list).mockRejectedValue({ code: 'ERR_NETWORK' })
+    const second = usePodList(refs())
+    await vi.waitFor(() => expect(second.loading.value).toBe(false))
+    // 屏幕上有上一版的数据，而不是空表。
+    expect(second.data.value.total).toBe(2)
+    // 而且说清了它有多旧、为什么没更新。
+    expect(second.stale.visible()).toBe(true)
+    // 断言不看具体语言：i18n 是全局单例，而 useStaleNotice.spec.ts 会把它设成
+    // zh-CN —— 同一个文件里两个 describe 共享它，所以这里只断言「不是空串」。
+    expect(second.stale.age()).not.toBe('')
+  })
+
+  it('ignores an expired snapshot', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ value: ROWS, ts: Date.now() - 60_000 }))
+    vi.mocked(podsApi.list).mockRejectedValue({ code: 'ERR_NETWORK' })
+    const { data, stale } = usePodList(refs())
+    await vi.waitFor(() => expect(podsApi.list).toHaveBeenCalled())
+    // 过期不是错误：当作没缓存，屏幕上没有那两行。
+    expect(data.value.items.length).toBe(0)
+    // 也没有东西可以标旧 —— 没有数据就没有「有多旧」。
+    expect(stale.visible()).toBe(false)
+  })
+
+  it('does not replace the table with an error while rows are on screen', async () => {
+    // 错误页只在屏幕上没有行时才出现（PodListView 的 `error && items.length === 0`）。
+    // 这里断言的是数据本身：刷新失败时旧行还在。
+    vi.mocked(podsApi.list).mockResolvedValue(ROWS)
+    const { data, error, reload, stale } = usePodList(refs())
+    await vi.waitFor(() => expect(data.value.total).toBe(2))
+
+    vi.mocked(podsApi.list).mockRejectedValue({ response: { status: 500 } })
+    reload()
+    await vi.waitFor(() => expect(error.value).not.toBeNull())
+    expect(data.value.total).toBe(2)
+    expect(stale.visible()).toBe(true)
+  })
+
+  it('clears the notice once a refresh succeeds', async () => {
+    vi.mocked(podsApi.list).mockResolvedValue(ROWS)
+    const { stale, reload } = usePodList(refs())
+    await vi.waitFor(() => expect(stale.visible()).toBe(false))
+
+    vi.mocked(podsApi.list).mockRejectedValue({ response: { status: 500 } })
+    reload()
+    await vi.waitFor(() => expect(stale.visible()).toBe(true))
+
+    vi.mocked(podsApi.list).mockResolvedValue({ total: 1, items: [{ name: 'c' }] } as any)
+    reload()
+    await vi.waitFor(() => expect(stale.visible()).toBe(false))
+  })
+
+  it('forgets the age when the scope changes', async () => {
+    vi.mocked(podsApi.list).mockResolvedValue(ROWS)
+    const r = refs()
+    const { stale } = usePodList(r)
+    await vi.waitFor(() => expect(podsApi.list).toHaveBeenCalled())
+
+    vi.mocked(podsApi.list).mockRejectedValue({ response: { status: 500 } })
+    r.namespace.value = 'other'
+    await vi.waitFor(() => expect(stale.age()).toBe(''))
+  })
+
+  it('survives a corrupt snapshot', async () => {
+    // JSON.parse 对半截字符串抛 SyntaxError —— 读缓存失败不能变成一次抛错。
+    localStorage.setItem(KEY, '{not json')
+    vi.mocked(podsApi.list).mockResolvedValue(ROWS)
+    const { data } = usePodList(refs())
+    await vi.waitFor(() => expect(data.value.total).toBe(2))
+  })
+
+  it('survives a snapshot of the wrong shape', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ value: { nope: true }, ts: Date.now() }))
+    vi.mocked(podsApi.list).mockResolvedValue(ROWS)
+    const { data } = usePodList(refs())
+    await vi.waitFor(() => expect(data.value.total).toBe(2))
   })
 })

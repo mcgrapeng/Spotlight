@@ -180,5 +180,10 @@ export default {
   // ponytail: tailwindcss-animate 之前没装，但 DialogContent / PopoverContent /
   // SheetContent 全在用 `animate-in` / `fade-in-0` / `zoom-in-95` —— 那些类
   // 在构建产物里命中数为 0，所有浮层都是硬切。插件装上后这些类才真正存在。
+  // 注意：自定义变体不能和 `group-hover` 链式组合 —— `can-hover:group-hover:`
+  // 会被 Tailwind 当成裸的 `group-hover`，门禁整条丢失（实测产物验证）。
+  // 所以需要门禁的 hover 家族（侧边栏轨的展开）直接写在 `styles/main.css`
+  // 里，包在同一个 `(hover: hover) and (pointer: fine)` 媒体查询中 —— 那里
+  // 有完整的理由和逐条规则。
   plugins: [require('tailwindcss-animate')],
 }

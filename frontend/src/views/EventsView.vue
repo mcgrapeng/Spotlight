@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useEventListener } from '@vueuse/core'
-import { RefreshCw, ChevronDown, ChevronRight, Layers } from '@lucide/vue'
+import { RefreshCw, ChevronDown, ChevronRight, Layers, Search, X } from '@lucide/vue'
 import { eventsApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useResource } from '@/composables/useResource'
 import { useRelativeTime } from '@/composables/useRelativeTime'
+import { useDebouncer } from '@/composables/useDebouncer'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import LoadingState from '@/components/common/LoadingState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -17,6 +19,7 @@ import PermissionDenied from '@/components/common/PermissionDenied.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
 import { cn, formatNumber } from '@/lib/utils'
 import { isAllNamespaces } from '@/utils/namespace'
+import { readJson, removeItem, writeJson } from '@/lib/safeStorage'
 import dayjs from '@/utils/dayjs'
 import type { EventOut } from '@/api/types'
 
@@ -53,7 +56,10 @@ function routeFor(kind: string, namespace: string, name: string): { name: string
 
 // Ponytail: 用 useResource 取代手写 onMounted+watch+loading+error 三件套。
 // 这是 senior-engineer audit 里 #1 的样板重构。
-const { data: events, loading, error, errorStatus, errorPermission, reload: load } = useResource<EventOut[]>(
+//
+// cacheKey 启用本地快照：断网后这一页以前什么都不说，读者会把自己看到的那
+// 一版当成现在的真相。键里带集群 + 命名空间 —— 少了维度就会串。
+const { data: events, loading, error, errorStatus, errorPermission, stale, reload: load } = useResource<EventOut[]>(
   () => eventsApi.list({
     cluster: cluster.activeCluster,
     namespace: cluster.activeNamespace,
@@ -65,6 +71,10 @@ const { data: events, loading, error, errorStatus, errorPermission, reload: load
     // cluster/namespace 任一变化就重拉
     watch: () => [cluster.activeCluster, cluster.activeNamespace],
     skip: () => !cluster.activeCluster,
+    cacheKey: () => `events:${cluster.activeCluster}:${cluster.activeNamespace || '_all'}`,
+    // 空数组也算「有数据」：「集群里真的没有事件」是一个事实，断网时也应该
+    // 看得见，而不是显示成「加载失败」。
+    hasData: () => true,
   },
 )
 
@@ -76,9 +86,68 @@ const { data: events, loading, error, errorStatus, errorPermission, reload: load
  */
 const permissionDenied = computed(() => errorStatus.value === 403)
 
+/**
+ * 事件搜索词（`?q=`）。
+ *
+ * 这一页以前只能按类型筛（全部 / Warning / Normal），而一次拉回来最多 1000
+ * 条 —— 读者想找「那个 ImagePullBackOff 的 Pod」，只能 Ctrl+F 或者滚。
+ *
+ * 搜的是读者真正会想到的四个字段：reason、message、involved_name（折叠后
+ * 是 `names` 里的每一个）、involved_kind。namespace 不搜：它有专门的顶栏
+ * 选择器，搜它只会让同一个词在两种语义下撞车。
+ *
+ * 进 URL：和其它视图状态同一个理由 —— 搜到一条告警、复制链接给同事，他
+ * 看到的得是同一个搜索结果。
+ */
+const searchQuery = computed<string>({
+  get() {
+    return (route.query.q as string) || ''
+  },
+  set(v) {
+    const newQuery = { ...route.query }
+    if (v) newQuery.q = v
+    else delete newQuery.q
+    router.replace({ query: newQuery })
+  },
+})
+
+/**
+ * 搜索词生效的那一份 —— 和日志面板的 `appliedSearch` 同一个形状：输入框逐
+ * 字符立即回显，而 1000 条 × 4 字段的 `toLowerCase().includes()` 跟着 150ms
+ * 后的这个词走。
+ *
+ * 清空立即生效：读者按 X 是「现在就要全量」，等 150ms 只会像卡住了。
+ */
+const appliedSearch = ref('')
+/**
+ * maxWait：读者持续输入时纯 debounce 会让结果永远不更新 —— 输入框里是新词，
+ * 屏幕上还是旧结果。
+ */
+const searchDebouncer = useDebouncer({ wait: 150, maxWait: 800 })
+watch(searchQuery, (v) => {
+  if (v === '') {
+    searchDebouncer.cancel()
+    appliedSearch.value = ''
+    return
+  }
+  searchDebouncer.schedule(() => { appliedSearch.value = v })
+}, { immediate: true })
+
+/** 搜索命中哪些事件：reason / message / 涉及的每一个对象名 / 对象种类。 */
+function eventMatchesQuery(e: EventOut, q: string): boolean {
+  if (e.reason.toLowerCase().includes(q)) return true
+  if (e.message.toLowerCase().includes(q)) return true
+  if (e.involved_name.toLowerCase().includes(q)) return true
+  if (e.involved_kind.toLowerCase().includes(q)) return true
+  return false
+}
+
 const filtered = computed(() => {
-  if (typeFilter.value === 'all') return events.value ?? []
-  return (events.value ?? []).filter(e => e.type === typeFilter.value)
+  let list = events.value ?? []
+  if (typeFilter.value !== 'all') list = list.filter(e => e.type === typeFilter.value)
+  const q = appliedSearch.value.trim().toLowerCase()
+  if (q) list = list.filter(e => eventMatchesQuery(e, q))
+  return list
 })
 
 /**
@@ -146,14 +215,30 @@ function groupLinks(g: EventGroup) {
   }))
 }
 
+/**
+ * 每个类型档位里有多少条。
+ *
+ * 数的是**当前搜索词之内**的条数，不是全部。搜索开着时芯片写着
+ * 「Warning 25」而列表里只有 2 行，就是两块面板各说一件事 —— 而芯片的整个
+ * 作用是「点了会看到几行」。
+ *
+ * 「全部」那一枚同理：搜不到时它得是 0，而不是 831。
+ */
 const countByType = computed<Record<string, number>>(() => {
   const c: Record<string, number> = { Warning: 0, Normal: 0 }
+  const q = appliedSearch.value.trim().toLowerCase()
   for (const e of events.value ?? []) {
-    if (e.type in c) c[e.type]++
+    if (!(e.type in c)) continue
+    if (q && !eventMatchesQuery(e, q)) continue
+    c[e.type]++
   }
   return c
 })
 
+/** 「全部」芯片的计数 —— 和上面同一个口径（搜索之内）。 */
+const searchedTotal = computed(() => countByType.value.Warning + countByType.value.Normal)
+
+/** 这一页一共拉回来多少条 —— 副标题的「共 M」用，不受搜索影响。 */
 const totalEvents = computed(() => events.value?.length ?? 0)
 
 // ponytail: 用 computed + setter 让 typeFilter 跟 URL query 双向同步
@@ -175,7 +260,15 @@ const VALID_TYPES = new Set(['Warning', 'Normal'])
 //
 // 手动选「全部」会写成 ?type=all，而不是把参数删掉 —— 删掉的话这个
 // 默认值又会把人按回 Warning，「全部」这一档就永远点不动了。
-const hasWarnings = computed(() => countByType.value.Warning > 0)
+/**
+ * 整个列表里有没有告警 —— 决定没有 `?type=` 时的默认档位。
+ *
+ * 必须数**全部**事件，不能用 `countByType`（那个数的是搜索词之内的）：否则
+ * 读者搜一个没有告警的词，默认档位会被悄悄翻成「全部」，而他搜完之后看到的
+ * 筛选状态和他搜之前不一样。搜索改变的是「看到哪几行」，不是「默认看哪个
+ * 档位」。
+ */
+const hasWarnings = computed(() => (events.value ?? []).some((e) => e.type === 'Warning'))
 
 /**
  * 最近 5 分钟的告警数 —— 和侧边栏徽标**同一个口径**。
@@ -223,16 +316,72 @@ const overflows = ref<Set<string>>(new Set())
 const msgEls = new Map<string, HTMLElement>()
 let resizeFrame: number | null = null
 
+/**
+ * 哪些行在视口附近（可测量）。
+ *
+ * `measureOverflow()` 原本遍历 `msgEls` 的**全部**条目，每个都读
+ * `scrollHeight` / `clientHeight` —— 每读一次就是一次强制同步重排。选「全部」
+ * 时这一页有 1000 条（后端上限），于是拖一下窗口就是 1000 次强制重排。
+ *
+ * `content-visibility: auto` 看起来是标准答案，但在这里是**错的**：跳过布局
+ * 的行 `scrollHeight` 读出 0，「展开」按钮会凭空消失 —— 而那正是读者要找的
+ * 入口。（Pod 表格能用它，是因为那里的 `measureOverflow` 只量容器自己的
+ * `scrollWidth`，不量行。）
+ *
+ * 所以改为只量视口附近的行：IntersectionObserver 带一屏的 rootMargin 维护
+ * 这个集合，滚进来时补量，滚出去的不再参与。行数是 1000 还是 10000 都不影响
+ * 单次重排的次数。
+ *
+ * **初始必须量一次，不能只靠 observer 的回调**：
+ *   - 回调是异步的，首帧量不到；
+ *   - happy-dom 有 IntersectionObserver 但**永不触发回调**（实测 `fired = 0`），
+ *     只靠回调的话整页的「展开」按钮在测试里全部消失 —— 而这正是唯一能
+ *     回归验证截断逻辑的环境。
+ *
+ * 所以分两层：注册时量一次（保证任何环境下首屏都是对的），之后 observer
+ * 负责把滚进来的行加进集合。observer 从头到尾只会**加**，所以一个坏掉的
+ * observer 只会让远处的行少量一次，不会让任何按钮消失。
+ */
+const nearViewport = new Set<string>()
+let io: IntersectionObserver | null = null
+
+function observeMsgEl(name: string, el: HTMLElement): void {
+  msgEls.set(name, el)
+  // 注册即视为「在视口附近」：observer 是异步的，首帧量不到，而且它可能
+  // 根本不触发（见 nearViewport 的注释）。它之后只会把**更多**的行加进来。
+  nearViewport.add(name)
+  // 重新挂载（切回这个路由、或 v-for 重排）时先解绑旧的，否则同一个名字
+  // 会留两个观察目标。
+  io?.unobserve(el)
+  io?.observe(el)
+}
+
+function forgetMsgEl(name: string): void {
+  const el = msgEls.get(name)
+  if (el) io?.unobserve(el)
+  msgEls.delete(name)
+  nearViewport.delete(name)
+}
+
 function setMsgEl(name: string) {
   return (el: Element | ComponentPublicInstance | null) => {
-    if (el instanceof HTMLElement) msgEls.set(name, el)
-    else msgEls.delete(name)
+    if (el instanceof HTMLElement) observeMsgEl(name, el)
+    else forgetMsgEl(name)
   }
 }
 
 function measureOverflow() {
   const next = new Set<string>()
-  for (const [name, el] of msgEls) {
+  // 只量视口附近的行（见 nearViewport）。但已知的「有展开按钮」要留
+  // 着 —— 滚出去的那一行在滚回来之前不会被重新量，而 `overflows` 是
+  // 驱动按钮的唯一状态。
+  for (const [name] of msgEls) {
+    if (!nearViewport.has(name)) {
+      if (overflows.value.has(name)) next.add(name)
+      continue
+    }
+    const el = msgEls.get(name)
+    if (!el) continue
     // An expanded message has no clamp, so it measures as "not
     // overflowing" — but it is exactly the ones that overflowed. Keep
     // them, or collapsing one would drop its own "expand" button and
@@ -246,7 +395,7 @@ function measureOverflow() {
   overflows.value = next
 }
 
-onMounted(() => nextTick(measureOverflow))
+// groups 变化（重新拉取、切筛选）时量一次。
 watch(groups, () => nextTick(measureOverflow))
 // The clamp comes back when a message collapses, so the button has to be
 // re-measured then too.
@@ -257,6 +406,148 @@ useEventListener(window, 'resize', () => {
   if (resizeFrame) cancelAnimationFrame(resizeFrame)
   resizeFrame = requestAnimationFrame(() => nextTick(measureOverflow))
 })
+
+// IntersectionObserver：维护 nearViewport（见上面）。
+// ── 滚动位置记忆 ────────────────────────────────────────────────────────
+//
+// 事件页以前完全不做这件事：1000 条事件滚到第 800 行找到一条告警，点进 Pod
+// 详情看完再回来 —— 回到顶部，刚找到的那条丢了。而这是读者来这一页唯一的
+// 理由（“有没有出事”）。
+//
+// 存的是**行的身份**（`g.key` = type + reason + namespace + kind + message）加
+// 它离视口顶的距离，不是像素。事件是重新拉的，重新拉回来的列表可能少几条
+// （告警被 ttl 清掉了）、多几条 —— 像素值只会落在另一行上，而身份能把读者
+// 送回同一条。日志面板用的是同一套思路。
+//
+// 键里带集群 / 命名空间 / 筛选：不同视图的阅读位置互不相干。
+const SCROLL_KEY = computed(() =>
+  // 搜索词**不进**键：它在键里时每敲一个字符就换一次键，一次搜索把整个
+  // 视图的位置记忆全丢；而搜索词的键下面的问题是同一个视图吗？不是 ——
+  // 读者搜到一条告警滚下去看，他回来时要的正是那个位置。
+  `spotlight:events-scroll:${cluster.activeCluster ?? ''}:${cluster.activeNamespace}:${typeFilter.value}`,
+)
+
+interface ScrollMemory {
+  key: string
+  offset: number
+}
+
+let scrollSaveRaf = 0
+/**
+ * 恢复进行中时不写记忆。
+ *
+ * 恢复本身是一次 `scrollTo`，它会发 `scroll` 事件 —— 而那个事件的处理器
+ * 就是保存。不挡住的话，一次恢复会立刻把“还没落到位”的位置写回去，而那
+ * 个位置正是浏览器跳之前的那一帧。
+ */
+let restoring = false
+
+function saveScrollMemory(): void {
+  if (scrollSaveRaf || restoring) return
+  scrollSaveRaf = requestAnimationFrame(() => {
+    scrollSaveRaf = 0
+    // 顶部不是一个值得恢复的位置（而一个陈旧的 3000px 会让下次进入直接
+    // 落在中间），所以不存。
+    if (window.scrollY <= 0) {
+      removeItem('session', SCROLL_KEY.value)
+      return
+    }
+    // 找视口顶落在哪一行里。
+    const rows = document.querySelectorAll<HTMLElement>('[data-event-key]')
+    for (const row of rows) {
+      const r = row.getBoundingClientRect()
+      if (r.bottom > 0) {
+        writeJson('session', SCROLL_KEY.value, {
+          key: row.dataset.eventKey,
+          offset: Math.round(-r.top),
+        })
+        return
+      }
+    }
+  })
+}
+
+/**
+ * 把读者送回他离开时看的那一行。
+ *
+ * 列表是异步到的（`useResource`），所以要等 `groups` 真的渲染出来；行数
+ * 不够时 `getBoundingClientRect` 读到的就是 0，于是重试一次。
+ */
+function restoreScrollMemory(attempt = 0): void {
+  const mem = readJson<Partial<ScrollMemory> | null>('session', SCROLL_KEY.value, null)
+  if (typeof mem?.key !== 'string' || typeof mem?.offset !== 'number') return
+  // 逐行比对，而不是 `[data-event-key="${CSS.escape(key)}"]`：那些 key 里带
+  // NUL 分隔符，而 happy-dom 的 CSS.escape 生成的转义选择器匹配不到它们（实测
+  // key 字符级相等但 querySelector 返回 null）。逐行比对在哪个环境里都对。
+  let row: HTMLElement | null = null
+  for (const el of document.querySelectorAll<HTMLElement>('[data-event-key]')) {
+    if (el.dataset.eventKey === mem.key) { row = el; break }
+  }
+  if (!row) {
+    // 那条事件已经不在了（被 ttl 清掉、或者换了筛选）—— 没有可回去的地方。
+    // 不重试，也不动滚动位置：读者现在看到的顶部就是答案。
+    if (attempt === 0) nextTick(() => restoreScrollMemory(1))
+    return
+  }
+  const top = row.getBoundingClientRect().top + window.scrollY - mem.offset
+  restoring = true
+  window.scrollTo({ top: Math.max(0, top), behavior: 'instant' as ScrollBehavior })
+  // instant 滚动在同一帧内完成；下一个 rAF 之后才允许再写记忆。
+  requestAnimationFrame(() => { restoring = false })
+}
+
+useEventListener(window, 'scroll', saveScrollMemory, { passive: true })
+
+// rootMargin 给一屏余量 —— 行滚进视口之前就量好，读者不会看到「展开」
+// 按钮晚一拍才出现。
+onMounted(() => {
+  if (typeof IntersectionObserver !== 'undefined') {
+    io = new IntersectionObserver(
+    (entries) => {
+      let added = false
+      for (const e of entries) {
+        const name = (e.target as HTMLElement).dataset.msgKey
+        if (!name || !e.isIntersecting) continue
+        // 只加不删（见 nearViewport）：一个不触发回调的 observer（happy-dom
+        // 就是）只会让行少一次测量，不会让按钮消失。
+        if (!nearViewport.has(name)) {
+          nearViewport.add(name)
+          added = true
+        }
+      }
+      // 刚进视口的行还没量过。
+      if (added) nextTick(measureOverflow)
+    },
+    { rootMargin: '100% 0px' },
+  )
+  // mount 之后才挂上的行由 observeMsgEl 接管；已经注册的补观察一次。
+  for (const el of msgEls.values()) io.observe(el)
+  }
+})
+
+onUnmounted(() => {
+  io?.disconnect()
+  io = null
+  msgEls.clear()
+  nearViewport.clear()
+  if (scrollSaveRaf) {
+    cancelAnimationFrame(scrollSaveRaf)
+    scrollSaveRaf = 0
+  }
+})
+
+// 列表是异步到的，所以恢复要挂在它真的渲染出来的那一刻，而不是 onMounted
+// —— 那时 rows 还是空的。
+//
+// **只恢复一次**（第一次有数据时）。之后 `groups` 还会因为手动刷新而变，
+// 那时候读者已经在这一页上滚动过了，再把他送回“刚进来时的那一行”就是
+// 抢他的滚动位置。刷新时浏览器本来就保留 scrollY。
+let restoredOnce = false
+watch(groups, () => {
+  if (restoredOnce || groups.value.length === 0) return
+  restoredOnce = true
+  nextTick(() => restoreScrollMemory())
+}, { immediate: true })
 </script>
 
 <template>
@@ -284,6 +575,16 @@ useEventListener(window, 'resize', () => {
         })"
   >
     <template #actions>
+      <!--
+        刷新失败 + 屏幕上还有事件时，不换成错误页：旧数据仍然有价值，只需要
+        标清它有多旧。
+      -->
+      <span
+        v-if="stale.visible()"
+        class="text-xs text-warning"
+        role="status"
+        aria-live="polite"
+      >{{ stale.failure() }} · {{ stale.age() }}</span>
       <Button variant="outline" size="sm" @click="load" :loading="loading" :aria-label="t('events.refresh')">
         <template #icon>
           <RefreshCw :size="14" :stroke-width="1.75" />
@@ -347,8 +648,34 @@ useEventListener(window, 'resize', () => {
             // 选中态是近白底，黑 15% 同样成立。
             'tabular-nums text-xs px-1.5 py-0.5 rounded-sm',
             typeFilter === tab ? 'bg-background/20' : 'bg-muted text-muted-foreground',
-          )">{{ tab === 'all' ? totalEvents : countByType[tab] }}</span>
+          )">{{ tab === 'all' ? searchedTotal : countByType[tab] }}</span>
         </button>
+        <!--
+          搜索框：搜 reason / message / 对象名。
+          这一页一次拉回来最多 1000 条，而以前只能按类型筛 —— 想找
+          「那个 ImagePullBackOff 的 Pod」只能 Ctrl+F 或者滚。
+          放在类型芯片后面、统计小字前面：它是筛选器之一，不是主操作。
+        -->
+        <div class="relative min-w-[180px] flex-1 max-w-xs">
+          <Search :size="14" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" :stroke-width="1.75" aria-hidden="true" />
+          <Input
+            :model-value="searchQuery"
+            @update:model-value="(v) => (searchQuery = String(v))"
+            :placeholder="t('events.searchPlaceholder')"
+            :aria-label="t('events.searchLabel')"
+            class="pl-8 pr-8 h-8 text-xs"
+          />
+          <!-- 24×24 的真实盒子（WCAG 2.5.8），不是裸图标。 -->
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :aria-label="t('events.clearSearch')"
+            @click="searchQuery = ''"
+          >
+            <X :size="14" :stroke-width="1.75" />
+          </button>
+        </div>
         <span v-if="events && events.length > 0" class="text-xs text-muted-foreground ml-auto">
           {{ t('events.showingLatest', { count: events.length }) }}
           <!--
@@ -400,7 +727,33 @@ useEventListener(window, 'resize', () => {
     :permission="errorPermission"
     :title="t('events.permissionTitle')"
   />
-  <ErrorState v-else-if="error" :message="error" @retry="load" />
+  <!--
+    错误页只在**屏幕上没有事件**时出现。
+    有事件的时候刷新失败不换成错误页：旧数据仍然有价值（读者正在看的那一
+    屏），而「更新于 3 分钟前」已经是那个失败的诚实信号。
+  -->
+  <ErrorState
+    v-else-if="error && totalEvents === 0"
+    :message="error"
+    @retry="load"
+  />
+  <!--
+    三种空态要说不同的话。搜索无匹配**不是**「该命名空间下没有事件」——
+    后者是关于集群的一句假事实（读者搜「ImagePullBackOff」得到 0 条，面板
+    告诉他这个 namespace 没有事件）。所以搜不到有自己的分支，并给出「清空
+    搜索」这个出口。
+  -->
+  <EmptyState
+    v-else-if="filtered.length === 0 && appliedSearch"
+    :title="t('events.emptySearchTitle')"
+    :description="t('events.emptySearchDescription', { query: appliedSearch, total: totalEvents })"
+  >
+    <template #action>
+      <Button variant="outline" size="sm" @click="searchQuery = ''">
+        {{ t('events.clearSearch') }}
+      </Button>
+    </template>
+  </EmptyState>
   <EmptyState
     v-else-if="filtered.length === 0"
     :title="typeFilter === 'all' ? t('events.emptyTitle') : t('events.emptyFilteredTitle', { type: t(`eventType.${typeFilter}`) })"
@@ -434,6 +787,7 @@ useEventListener(window, 'resize', () => {
     <div
       v-for="g in groups"
       :key="g.key"
+      :data-event-key="g.key"
       :class="cn(
         'group relative block transition-colors ease-app dur-fast',
         // 告警行留一层极淡的暖底；普通行不再降透明度 —— 487 行 90% 的
@@ -528,10 +882,14 @@ useEventListener(window, 'resize', () => {
           -->
           <p
             :ref="setMsgEl(g.key)"
+            :data-msg-key="g.key"
             :class="cn(
               'relative z-10 mt-2 text-base leading-snug',
               expanded.has(g.key) ? '' : 'line-clamp-3',
-              g.type === 'Warning' ? 'text-foreground font-medium' : 'text-foreground/80',
+              // 层级靠字重，不靠透明度（DESIGN.md：Don't 用 opacity 做文字层级）。
+              // Warning 行是这一页真正要读的，抬到 font-medium；Normal 行保持
+              // 正文字重 —— 两者都过 AA。
+              g.type === 'Warning' ? 'text-foreground font-medium' : 'text-foreground',
             )"
           >
             {{ g.message }}
@@ -575,7 +933,7 @@ useEventListener(window, 'resize', () => {
                 v-if="groupTarget(g)"
                 :to="groupTarget(g)!"
                 :aria-label="t('events.viewDetailOf', { name: `${g.involved_kind}/${g.names[0]}` })"
-                class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm after:absolute after:inset-0 after:content-['']"
+                class="inline-flex items-center gap-1 min-h-6 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-sm after:absolute after:inset-0 after:content-['']"
               >
                 {{ t('events.viewDetail') }}
                 <ChevronRight :size="12" :stroke-width="2" aria-hidden="true" />

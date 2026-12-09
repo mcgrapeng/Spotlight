@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { RefreshCw, Server, Cpu, MemoryStick, Box, AlertTriangle, AlertCircle, ShieldAlert } from '@lucide/vue'
+import { RefreshCw, Server, Cpu, MemoryStick, Box, AlertTriangle, AlertCircle, ShieldAlert, Search, X } from '@lucide/vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import LoadingState from '@/components/common/LoadingState.vue'
 import ErrorState from '@/components/common/ErrorState.vue'
@@ -10,20 +11,26 @@ import StatCard from '@/components/common/StatCard.vue'
 import StatusChip from '@/components/common/StatusChip.vue'
 import PermissionDenied from '@/components/common/PermissionDenied.vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn, parseCPU, parseMemory, formatMillicores, formatMiB } from '@/lib/utils'
 import { nodesApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useCachedFetch } from '@/composables/useCachedFetch'
+import { useStaleNotice } from '@/composables/useStaleNotice'
 import type { NodeOut } from '@/api/types'
 
 const cluster = useClusterStore()
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const nodes = ref<NodeOut[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const errorStatus = ref<number | null>(null)
 const errorPermission = ref<string | null>(null)
+/** 「屏幕上的数据有多旧」—— 断网后这一页以前什么都不说。 */
+const stale = useStaleNotice()
 
 const nodesFetch = useCachedFetch<NodeOut[]>({
   key: '',
@@ -53,12 +60,20 @@ async function load() {
   // Rekey here, not at setup: `computed(...).value` captured above would be
   // frozen at 'none' and serve one cluster's nodes for every other cluster.
   nodesFetch.rekey(`nodes:${cluster.activeCluster}`)
+  // 换了一个集群：旧时间戳不属于新范围（「更新于 3 分钟前」说的是上一份数据）。
+  stale.reset()
   nodesFetch.hydrateFromCache()
+  if (nodes.value.length > 0) {
+    // 从缓存填上了数据：那份数据是 `loadedAt` 那一刻读到的，不是刚刚。
+    stale.markLoadedAt(nodesFetch.loadedAt.value || Date.now())
+  }
   // Through useCachedFetch, not a direct `nodesApi.list`: it carries the
   // supersede guard (a slow cluster A must not overwrite a fast cluster B)
   // and it writes the cache — the TTL was a no-op while the view filled
   // `nodes` by hand.
-  await nodesFetch.load()
+  const ok = await nodesFetch.load()
+  if (ok) stale.markLoaded()
+  else if (nodes.value.length > 0) stale.markFailed(error.value)
 }
 
 onMounted(load)
@@ -77,6 +92,79 @@ const subtitle = computed(() => {
   return t('nodes.subtitle', { total, ready: ready.value, pct })
 })
 
+// ── 筛选：状态 + 名称搜索 ────────────────────────────────────────────────
+//
+// 这一页以前一个筛选器都没有：50 个节点的集群里找那个 NotReady 的，只能
+// 滚。而「哪个节点没就绪」恰恰是值班时来这一页的理由 —— 顶部那张卡已经
+// 写着「2 个没就绪」，却没有任何动作能直接看到它们。
+//
+// 两个都进 URL（`?status=` / `?q=`）：和 Pod 列表、事件页同一个理由 ——
+// 「集群里 worker-07 没就绪」这句话得能复制给同事。
+//
+// **不改 `ready` / `notReady` / `totalPods` / `subtitle`**：那四个数说的是
+// 整个集群。筛选只决定「卡片区显示哪几个」，顶部那三张卡必须继续说集群的
+// 事实 —— 否则「筛选出 2 个」会被读成「集群只有 2 个节点」。
+const VALID_STATUS = new Set(['all', 'ready', 'notready'])
+const statusFilter = computed<string>({
+  get() {
+    const v = (route.query.status as string | undefined)?.toLowerCase()
+    return v && VALID_STATUS.has(v) ? v : 'all'
+  },
+  set(v) {
+    const newQuery = { ...route.query }
+    if (v === 'all') delete newQuery.status
+    else newQuery.status = v
+    router.replace({ query: newQuery })
+  },
+})
+
+const searchQuery = computed<string>({
+  get() {
+    return (route.query.q as string) || ''
+  },
+  set(v) {
+    const newQuery = { ...route.query }
+    if (v) newQuery.q = v
+    else delete newQuery.q
+    router.replace({ query: newQuery })
+  },
+})
+
+/** 搜的是读者会想到的字段：节点名、角色、OS 镜像。 */
+function nodeMatchesQuery(n: NodeOut, q: string): boolean {
+  if (n.name.toLowerCase().includes(q)) return true
+  if ((n.roles ?? []).some((r) => r.toLowerCase().includes(q))) return true
+  if ((n.os_image ?? '').toLowerCase().includes(q)) return true
+  return false
+}
+
+const visibleNodes = computed(() => {
+  let list = nodes.value
+  if (statusFilter.value === 'ready') list = list.filter((n) => n.status === 'Ready')
+  else if (statusFilter.value === 'notready') list = list.filter((n) => n.status !== 'Ready')
+  const q = searchQuery.value.trim().toLowerCase()
+  if (q) list = list.filter((n) => nodeMatchesQuery(n, q))
+  return list
+})
+
+/**
+ * 状态芯片的选项与计数。
+ *
+ * 计数必须受**搜索词**约束，不受状态档位约束 —— 芯片的整个作用是「点了会
+ * 看到几行」。所以先按搜索词过滤，再数各状态；否则搜「worker」时「没就绪 2」
+ * 说的是整个集群，而点了它得到 1 行。
+ */
+const statusOptions = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  const pool = q ? nodes.value.filter((n) => nodeMatchesQuery(n, q)) : nodes.value
+  const readyCount = pool.filter((n) => n.status === 'Ready').length
+  return [
+    { value: 'all', label: t('nodes.filterAll'), count: pool.length },
+    { value: 'ready', label: t('nodes.filterReady'), count: readyCount },
+    { value: 'notready', label: t('nodes.filterNotReady'), count: pool.length - readyCount },
+  ]
+})
+
 // ponytail: 归一化为同单位，避免 "64322Mi / 128Gi" 视觉对齐问题
 const cpuMc = (s: string) => parseCPU(s)
 const memMib = (s: string) => parseMemory(s)
@@ -93,7 +181,7 @@ function allocRatio(alloc: string, cap: string, parser: (s: string) => number): 
 // node per render before; with 50+ nodes and 4 re-renders per refresh
 // that's 400+ useless parse calls. Now O(N) per refresh.
 const nodeDisplays = computed(() =>
-  nodes.value.map((n) => {
+  visibleNodes.value.map((n) => {
     const cpuAllocMc = cpuMc(n.cpu_allocatable)
     const cpuCapMc = cpuMc(n.cpu_capacity)
     const memAllocMib = memMib(n.memory_allocatable)
@@ -156,6 +244,12 @@ function podOverCount(n: NodeOut): number {
   <div class="space-y-5">
     <PageHeader :title="t('route.nodes')" :subtitle="subtitle">
       <template #actions>
+        <span
+          v-if="stale.visible()"
+          class="text-xs text-warning"
+          role="status"
+          aria-live="polite"
+        >{{ stale.failure() }} · {{ stale.age() }}</span>
         <Button variant="outline" size="sm" :loading="loading" @click="load" :aria-label="t('nodes.refresh')">
           <template #icon>
             <RefreshCw :size="14" :stroke-width="1.75" />
@@ -179,6 +273,67 @@ function podOverCount(n: NodeOut): number {
     </div>
 
     <!--
+      筛选：状态 + 名称搜索。
+      这一页以前一个筛选器都没有 —— 50 个节点的集群里找那个 NotReady 的只能
+      滚，而顶部那张卡已经写着「2 个没就绪」却没有任何动作能直接看到它们。
+
+      没权限读的时候不显示：每个计数都从一份没读到的数据算出来。
+
+      **不能放进下面那个 `v-if` / `v-else-if` 链里** —— 一个独立的 `v-if` 会把
+      链打断，后面的卡片区和空态全部变成不可达（实测：卡片区消失，只剩
+      筛选条和顶部统计）。
+    -->
+    <div
+      v-if="!permissionDenied && !error && nodes.length"
+      class="flex flex-wrap items-center gap-2"
+      role="search"
+      :aria-label="t('nodes.filtersLabel')"
+    >
+      <div class="inline-flex items-center rounded-md border border-border" role="group" :aria-label="t('nodes.filterByStatus')">
+        <button
+          v-for="opt in statusOptions"
+          :key="opt.value"
+          type="button"
+          :aria-pressed="statusFilter === opt.value"
+          :class="cn(
+            'inline-flex items-center gap-2 h-8 px-3 text-xs font-medium transition-colors ease-app dur-fast first:rounded-l-md last:rounded-r-md',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            statusFilter === opt.value
+              ? 'bg-foreground text-background'
+              : 'bg-background text-muted-foreground hover:bg-muted/40',
+          )"
+          @click="statusFilter = opt.value"
+        >
+          <span>{{ opt.label }}</span>
+          <span :class="cn(
+            'tabular-nums text-xs px-1.5 py-0.5 rounded-sm',
+            statusFilter === opt.value ? 'bg-background/20' : 'bg-muted text-muted-foreground',
+          )">{{ opt.count }}</span>
+        </button>
+      </div>
+      <div class="relative min-w-[180px] flex-1 max-w-xs">
+        <Search :size="14" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" :stroke-width="1.75" aria-hidden="true" />
+        <Input
+          :model-value="searchQuery"
+          @update:model-value="(v) => (searchQuery = String(v))"
+          :placeholder="t('nodes.searchPlaceholder')"
+          :aria-label="t('nodes.searchLabel')"
+          class="pl-8 pr-8 h-8 text-xs"
+        />
+        <!-- 24×24 的真实盒子（WCAG 2.5.8），不是裸图标。 -->
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          :aria-label="t('nodes.clearSearch')"
+          @click="searchQuery = ''"
+        >
+          <X :size="14" :stroke-width="1.75" />
+        </button>
+      </div>
+    </div>
+
+    <!--
       权限不足是它自己的一种状态，不是「加载失败」：重试不会授予权限，
       而「没有节点」是一个关于集群的错误事实。两者分开说。
 
@@ -194,7 +349,11 @@ function podOverCount(n: NodeOut): number {
       :hint="t('nodes.permissionHint')"
     />
 
-    <ErrorState v-else-if="error" :message="error" @retry="load" />
+    <!--
+      错误页只在**屏幕上没有节点**时出现。有节点时刷新失败不换成错误页：
+      旧数据仍然有价值，只需要标清它有多旧。
+    -->
+    <ErrorState v-else-if="error && !nodes.length" :message="error" @retry="load" />
 
     <div
       v-else-if="nodeDisplays.length"
@@ -336,6 +495,21 @@ function podOverCount(n: NodeOut): number {
     </div>
 
     <LoadingState v-else-if="!nodes.length && loading" :message="t('nodes.loading')" />
+    <!--
+      筛选无匹配**不是**「集群里没有节点」—— 后者是关于集群的一句假事实。
+      所以它有自己的分支，并给出「清空筛选」这个出口。
+    -->
+    <EmptyState
+      v-else-if="nodes.length && !nodeDisplays.length"
+      :title="t('nodes.emptyFilteredTitle')"
+      :description="t('nodes.emptyFilteredDescription', { total: nodes.length })"
+    >
+      <template #action>
+        <Button variant="outline" size="sm" @click="statusFilter = 'all'; searchQuery = ''">
+          {{ t('nodes.clearFilters') }}
+        </Button>
+      </template>
+    </EmptyState>
     <EmptyState v-else :title="t('nodes.emptyTitle')" :description="t('nodes.emptyDescription')">
       <template #icon>
         <Server :size="32" :stroke-width="1.5" class="text-muted-foreground" />

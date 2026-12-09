@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted } from 'vue'
-import { keyboardRegionClaimed } from './useKeyboardShortcuts'
+import { isComposingEvent, keyboardRegionClaimed } from './useKeyboardShortcuts'
 
 export interface LogShortcutHandlers {
   /** 'f' or '/' — focus the search input. */
@@ -83,6 +83,13 @@ export function useLogKeyboardShortcuts(
     // capture 监听器先于它跑。放在最前面 —— isTyping 会提前 return，而那时
     // 也必须先更新（焦点在搜索框里就是「在面板内」）。
     syncClaim()
+    // 输入法组合中的按键不是快捷键：搜「web」时那个 `e` 是拼音，不是
+    // 「只看待处理」；选词时那个 Enter 是上屏，不是任何确认。
+    //
+    // 放在 isTyping **之前**而不是之后：isTyping 只看焦点在不在输入框，
+    // 而组合期间焦点可能在任何地方（自定义编辑器、contenteditable）。先
+    // 拦住才是对的 —— 而且它不依赖焦点，所以不会误伤。
+    if (isComposingEvent(e)) return
     if (isTyping(e)) {
       // Escape inside the search box: clear and blur, leave to handler.
       if (e.key === 'Escape') handlers.focusSearch?.()
