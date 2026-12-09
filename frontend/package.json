@@ -1,6 +1,6 @@
 {
   "name": "spotlight",
-  "version": "2.0.0",
+  "version": "2.4.0",
   "description": "Spotlight — A Kubernetes dashboard that thinks with you.",
   "private": true,
   "type": "module",

@@ -347,8 +347,9 @@ CSS · shadcn-vue · Pinia · axios. Tests: pytest · Vitest · Playwright · ax
 - [x] **v2.0** — multi-cluster kubeconfig, SSE log streaming, LiteLLM, hexagonal backend
 - [x] **v2.1** — bring-your-own cluster credentials · severity map on the log stream
 - [x] **v2.2** — log filters and search share one row · permissions and roles
-- [x] **v2.3** — events that fold · cited AI answers
-- [ ] **v2.4** — Helm chart · single-binary mode · SQLite → Postgres
+- [x] **v2.3** — events that fold
+- [x] **v2.4** — cited AI answers · a docked panel that survives a click · text that follows the reader's font size · a way back that keeps your filters
+- [ ] **v2.5** — Helm chart · single-binary mode · SQLite → Postgres
 - [ ] **v3.0** — plugin SDK · authenticated read-only share links
 
 Open an issue if something matters to you — the roadmap follows what people

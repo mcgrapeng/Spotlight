@@ -331,8 +331,9 @@ shadcn-vue · Pinia · axios。测试：pytest · Vitest · Playwright · axe-co
 - [x] **v2.0** —— 多集群 kubeconfig、SSE 日志流、LiteLLM、六边形后端
 - [x] **v2.1** —— 用户自带集群凭据 · 日志流上的严重度分布条
 - [x] **v2.2** —— 日志筛选与搜索并成一行 · 权限与角色
-- [x] **v2.3** —— 事件折叠 · 带引用的 AI 答案
-- [ ] **v2.4** —— Helm chart · 单二进制模式 · SQLite → Postgres
+- [x] **v2.3** —— 事件折叠
+- [x] **v2.4** —— 带引用的 AI 答案 · 停靠面板不怕点击日志 · 字号跟随读者的系统设置 · 返回时保留筛选
+- [ ] **v2.5** —— Helm chart · 单二进制模式 · SQLite → Postgres
 - [ ] **v3.0** —— 插件 SDK · 带鉴权的只读分享链接
 
 如果你有在意的能力，开个 issue —— 路线图是跟着真实使用走的。
