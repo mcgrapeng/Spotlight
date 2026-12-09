@@ -68,10 +68,15 @@ def mark_group(cx: float, cy: float, size: float, *, plate: bool = True,
     s = size / MARK_VB
     out = [f'<g transform="translate({cx - size / 2:.2f} {cy - size / 2:.2f}) scale({s:.5f})">']
     if plate:
-        out.append(f'<rect width="{MARK_VB:.0f}" height="{MARK_VB:.0f}" rx="5" fill="{plate_fill}" />')
-    out.append(f'<rect x="4.4" y="6.4" width="10.2" height="2.7" rx="0.8" fill="{DOSSIER_PAPER}" opacity="0.35" />')
+        # The plate needs an edge: without one it disappears into any dark
+        # surface (the app header taught us that).
+        out.append(
+            f'<rect width="{MARK_VB:.0f}" height="{MARK_VB:.0f}" rx="5" fill="{plate_fill}" '
+            f'stroke="{DOSSIER_PAPER}" stroke-opacity="0.22" stroke-width="0.8" />'
+        )
+    out.append(f'<rect x="4.4" y="6.4" width="10.2" height="2.7" rx="0.8" fill="{DOSSIER_PAPER}" opacity="0.55" />')
     out.append(f'<rect x="3" y="10.65" width="18" height="2.7" rx="0.8" fill="{DOSSIER_RED}" />')
-    out.append(f'<rect x="4.4" y="14.9" width="7.6" height="2.7" rx="0.8" fill="{DOSSIER_PAPER}" opacity="0.35" />')
+    out.append(f'<rect x="4.4" y="14.9" width="7.6" height="2.7" rx="0.8" fill="{DOSSIER_PAPER}" opacity="0.55" />')
     out.append("</g>")
     return "".join(out)
 
@@ -152,8 +157,9 @@ def gen_logo_mark() -> str:
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" '
         'role="img" aria-label="Culprit">'
-        f'<rect width="128" height="128" rx="28" fill="{INK}" />'
-        f'{mark_group(64, 64, 96, plate=True, plate_fill=INK)}'
+        f'<rect width="128" height="128" rx="28" fill="{INK}" '
+        f'stroke="{DOSSIER_PAPER}" stroke-opacity="0.22" stroke-width="3" />'
+        f'{mark_group(64, 64, 96, plate=False)}'
         "</svg>\n"
     )
 
@@ -290,11 +296,13 @@ def gen_banner() -> str:
 
 
 def gen_favicon() -> str:
-    """frontend/public/logo.svg — the browser tab. Same mark, no inner plate."""
+    """frontend/public/logo.svg — the browser tab. Same mark, one tile with an
+    edge so the shape survives light tab strips."""
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" '
         'role="img" aria-label="Culprit">'
-        f'<rect width="32" height="32" rx="7" fill="{INK}" />'
+        f'<rect width="32" height="32" rx="7" fill="{INK}" '
+        f'stroke="{DOSSIER_PAPER}" stroke-opacity="0.22" stroke-width="1" />'
         f'{mark_group(16, 16, 26, plate=False)}'
         "</svg>\n"
     )
