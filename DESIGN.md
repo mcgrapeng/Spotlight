@@ -253,7 +253,7 @@ components:
 
 `src/__tests__/strokeWidth.spec.ts` 守的是这两件事：不出现 1.5 / 1.75 / 2 之外的孤值（上一轮有 7 处 2.5），以及文档不再声称「统一 1.75」。
 
-（`LogoMark` 是手绘 SVG 标志，不走 Lucide 的描边体系，它的 `1.4` / `1.1` 是美术资源。）
+（`LogoMark` 是手绘 SVG 标志，不走 Lucide 的描边体系，它的 `1.5` 是美术资源。）
 
 ## Components
 

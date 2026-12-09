@@ -4,14 +4,13 @@ withDefaults(defineProps<{ size?: number | string }>(), { size: 24 })
 
 <template>
   <!--
-    Brand mark — Spotlight.
-    A seven-blade aperture mid-swirl, focused on one amber point — the thing
-    that needs a look. Seven blades keep the K8s wheel's count; the seams are
-    the camera iris that focuses light onto a single subject.
+    Brand mark — Spotlight. "Spot + Light": one luminous orb (the spot that
+    needs a look) and one sweeping arc of light whose gap faces the orb, as if
+    the beam just landed. The arc runs the brand ramp (cool #8FB2FF → warm
+    #FFC66D): light warms as it focuses.
     Same geometry as scripts/gen-brand-assets.py and /public/logo.svg (the
-    favicon), so the logo reads the same everywhere: dark rounded plate,
-    white heptagon r=7.3, blade seams to r=5.1 rotated half a step,
-    amber focal point r=1.8 in signal-watch.
+    favicon): plate rx=5, orb r=3.1 at (13.3, 13.3), arc r=6.5 centred on
+    (11.4, 11.4), a 250° sweep with round caps.
   -->
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -20,29 +19,31 @@ withDefaults(defineProps<{ size?: number | string }>(), { size: 24 })
     :width="size"
     :height="size"
   >
+    <defs>
+      <linearGradient id="spot-cw" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0%" stop-color="#8FB2FF" />
+        <stop offset="52%" stop-color="#D9D2C2" />
+        <stop offset="100%" stop-color="#FFC66D" />
+      </linearGradient>
+      <radialGradient id="spot-orb" cx="38%" cy="32%" r="75%">
+        <stop offset="0%" stop-color="#FFF6E2" />
+        <stop offset="55%" stop-color="#FFC66D" />
+        <stop offset="100%" stop-color="#E89B2E" />
+      </radialGradient>
+      <radialGradient id="spot-halo" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#FFC66D" stop-opacity="0.5" />
+        <stop offset="100%" stop-color="#FFC66D" stop-opacity="0" />
+      </radialGradient>
+    </defs>
     <rect width="24" height="24" rx="5" fill="#151A22" />
-    <polygon
-      points="12.00,4.70 17.71,7.45 19.12,13.62 15.17,18.58 8.83,18.58 4.88,13.62 6.29,7.45"
+    <circle cx="13.3" cy="13.3" r="5.6" fill="url(#spot-halo)" opacity="0.38" />
+    <path
+      d="M10.27 17.80 A 6.5 6.5 0 1 0 17.80 10.27"
       fill="none"
-      stroke="#EEF1F5"
-      stroke-width="1.4"
-      stroke-linejoin="round"
-    />
-    <g
-      fill="none"
-      stroke="#EEF1F5"
-      stroke-width="1.1"
+      stroke="url(#spot-cw)"
+      stroke-width="1.5"
       stroke-linecap="round"
-      opacity="0.8"
-    >
-      <line x1="12.00" y1="4.70" x2="16.97" y2="10.87" />
-      <line x1="17.71" y1="7.45" x2="15.99" y2="15.18" />
-      <line x1="19.12" y1="13.62" x2="12.00" y2="17.10" />
-      <line x1="15.17" y1="18.58" x2="8.01" y2="15.18" />
-      <line x1="8.83" y1="18.58" x2="7.03" y2="10.87" />
-      <line x1="4.88" y1="13.62" x2="9.79" y2="7.41" />
-      <line x1="6.29" y1="7.45" x2="14.21" y2="7.41" />
-    </g>
-    <circle cx="12" cy="12" r="1.8" fill="#F5B13D" />
+    />
+    <circle cx="13.3" cy="13.3" r="3.1" fill="url(#spot-orb)" />
   </svg>
 </template>

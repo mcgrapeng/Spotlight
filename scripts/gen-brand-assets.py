@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Generate Spotlight's brand SVGs from one shared construction.
 
-Every asset draws the SAME mark the app renders (`LogoMark.vue`): a seven-blade
-aperture mid-swirl, focused on one amber point — the thing that needs a look.
-Seven blades keep the K8s wheel's count; the swirl is the camera iris that
-focuses light onto a single subject.
+Every asset draws the SAME mark the app renders (`LogoMark.vue`): one luminous
+orb — the spot that needs a look — and one sweeping arc of light, its gap
+facing the orb. "Spot + Light": the two halves of the name, two shapes.
+Light warms as it focuses: cool periwinkle at the arc's tail, warm amber where
+it lands on the orb.
 
 Text is drawn as paths via the self-hosted Geist variable font, so the SVGs
 render identically everywhere — GitHub sanitises repo-served SVG and will not
@@ -18,7 +19,6 @@ Needs `fonttools` + `brotli` (pip install fonttools brotli).
 """
 from __future__ import annotations
 
-import math
 import sys
 from pathlib import Path
 
@@ -42,55 +42,57 @@ OK = "#4ACF7B"         # signal-ok      — ready
 WATCH = "#F5B13D"      # signal-watch   — needs a look (also the mark's focus)
 INFO = "#5996F7"       # signal-info    — links / focus
 
+# The brand ramp — brand surfaces only (mark, lockup, banner). Light warms
+# as it focuses: cold at the source, warm where attention should land. The
+# app UI keeps DESIGN.md's signal colours; this ramp never enters the UI.
+RAMP_COOL = "#8FB2FF"  # periwinkle  — the tail of the beam
+RAMP_MID = "#D9D2C2"   # warm silver — the crossing point
+RAMP_WARM = "#FFC66D"  # warm amber  — where the light lands
+ORB_HOT = "#FFF6E2"    # the hot core of the orb
+ORB_EDGE = "#E89B2E"   # the orb's falloff
+
 # ── the mark, as the app draws it ────────────────────────────────────────────
-# LogoMark.vue: 24×24 viewBox, plate rx=5, heptagon r=7.3 centred on 12,12,
-# seven blade seams from each vertex to the next inner point (r=5.1, rotated
-# half a step) — the classic aperture swirl — and one amber focal point r=1.8.
+# LogoMark.vue: 24×24 viewBox, plate rx=5. "Spot + Light": a luminous orb
+# (r=3.1 at 13.3,13.3) and a sweeping arc of light (r=6.5 centred on 11.4,11.4,
+# a 250° sweep whose gap faces the orb), plus a soft warm halo under the orb.
 MARK_VB = 24.0
-MARK_C = 12.0
-MARK_R = 7.3
-SEAM_R = 5.1
-
-
-def heptagon(cx: float, cy: float, r: float, rot: float = 0.0) -> list[tuple[float, float]]:
-    """Seven vertices, first one straight up — the K8s wheel's orientation."""
-    pts = []
-    for i in range(7):
-        a = -math.pi / 2 + rot + i * 2 * math.pi / 7
-        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-    return pts
 
 
 def mark_group(cx: float, cy: float, size: float, *, plate: bool = True,
                plate_fill: str = CARD) -> str:
     """The mark as an SVG <g>, scaled so the 24-unit box becomes `size`.
 
-    A seven-blade aperture mid-swirl, focused on one amber point. The seven
-    sides keep the K8s wheel's count; the blade seams are the camera iris that
-    focuses light onto a subject; the amber point is the product's visual
-    thesis — one thing needs a look. Flat fills only, no gradients.
+    Spot + Light: one luminous orb — the spot that needs a look — and one
+    sweeping arc of light whose gap faces the orb, as if the beam just landed.
+    The arc runs the brand ramp (cool → warm): light warms as it focuses.
     """
     s = size / MARK_VB
-    pts = heptagon(MARK_C, MARK_C, MARK_R)
-    inner = heptagon(MARK_C, MARK_C, SEAM_R, rot=math.pi / 7)
-    poly = " ".join(f"{x:.2f},{y:.2f}" for x, y in pts)
-    seams = "".join(
-        f'<line x1="{p[0]:.2f}" y1="{p[1]:.2f}" '
-        f'x2="{inner[(i + 1) % 7][0]:.2f}" y2="{inner[(i + 1) % 7][1]:.2f}" />'
-        for i, p in enumerate(pts)
-    )
     out = [f'<g transform="translate({cx - size / 2:.2f} {cy - size / 2:.2f}) scale({s:.5f})">']
     if plate:
         out.append(f'<rect width="{MARK_VB:.0f}" height="{MARK_VB:.0f}" rx="5" fill="{plate_fill}" />')
     out.append(
-        f'<polygon points="{poly}" fill="none" stroke="{TEXT}" '
-        f'stroke-width="1.4" stroke-linejoin="round" />'
+        "<defs>"
+        f'<linearGradient id="mark-cw" x1="0" y1="1" x2="1" y2="0">'
+        f'<stop offset="0%" stop-color="{RAMP_COOL}" />'
+        f'<stop offset="52%" stop-color="{RAMP_MID}" />'
+        f'<stop offset="100%" stop-color="{RAMP_WARM}" />'
+        "</linearGradient>"
+        f'<radialGradient id="mark-orb" cx="38%" cy="32%" r="75%">'
+        f'<stop offset="0%" stop-color="{ORB_HOT}" />'
+        f'<stop offset="55%" stop-color="{RAMP_WARM}" />'
+        f'<stop offset="100%" stop-color="{ORB_EDGE}" />'
+        "</radialGradient>"
+        f'<radialGradient id="mark-halo" cx="50%" cy="50%" r="50%">'
+        f'<stop offset="0%" stop-color="{RAMP_WARM}" stop-opacity="0.5" />'
+        f'<stop offset="100%" stop-color="{RAMP_WARM}" stop-opacity="0" />'
+        "</radialGradient></defs>"
     )
+    out.append(f'<circle cx="13.3" cy="13.3" r="5.6" fill="url(#mark-halo)" opacity="0.38" />')
     out.append(
-        f'<g fill="none" stroke="{TEXT}" stroke-width="1.1" stroke-linecap="round" '
-        f'opacity="0.8">{seams}</g>'
+        '<path d="M10.27 17.80 A 6.5 6.5 0 1 0 17.80 10.27" fill="none" '
+        'stroke="url(#mark-cw)" stroke-width="1.5" stroke-linecap="round" />'
     )
-    out.append(f'<circle cx="{MARK_C}" cy="{MARK_C}" r="1.8" fill="{WATCH}" />')
+    out.append(f'<circle cx="13.3" cy="13.3" r="3.1" fill="url(#mark-orb)" />')
     out.append("</g>")
     return "".join(out)
 
@@ -296,12 +298,14 @@ def gen_banner() -> str:
         f'<circle cx="16" cy="16" r="0.6" fill="{TEXT}" opacity="0.04" />'
         f"</pattern>"
         f'<linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">'
-        f'<stop offset="0%" stop-color="{TEXT}" stop-opacity="0.10" />'
-        f'<stop offset="100%" stop-color="{TEXT}" stop-opacity="0" />'
+        f'<stop offset="0%" stop-color="{RAMP_COOL}" stop-opacity="0.055" />'
+        f'<stop offset="55%" stop-color="{RAMP_COOL}" stop-opacity="0.05" />'
+        f'<stop offset="86%" stop-color="{RAMP_WARM}" stop-opacity="0.085" />'
+        f'<stop offset="100%" stop-color="{RAMP_WARM}" stop-opacity="0" />'
         f"</linearGradient>"
         f'<radialGradient id="glow" cx="50%" cy="50%" r="50%">'
-        f'<stop offset="0%" stop-color="{TEXT}" stop-opacity="0.07" />'
-        f'<stop offset="100%" stop-color="{TEXT}" stop-opacity="0" />'
+        f'<stop offset="0%" stop-color="{RAMP_WARM}" stop-opacity="0.08" />'
+        f'<stop offset="100%" stop-color="{RAMP_WARM}" stop-opacity="0" />'
         f"</radialGradient></defs>"
         f'<rect width="{W}" height="{H}" fill="{INK}" />'
         f'<rect width="{W}" height="{H}" fill="url(#dots)" />'
