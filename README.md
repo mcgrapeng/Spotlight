@@ -452,7 +452,7 @@ Spotlight/
 │   └── requirements.txt
 ├── frontend/                  Vue 3 + Vite + Tailwind + shadcn-vue
 │   ├── src/
-│   │   ├── components/        ui/, layout/, common/, pod/, dashboard/, log/, ai/
+│   │   ├── components/        ui/, layout/, common/, pod/, log/, ai/
 │   │   ├── views/             10 pages
 │   │   ├── stores/            Pinia
 │   │   ├── domain/            pure services: log folding, citations, formatting

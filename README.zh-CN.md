@@ -429,7 +429,7 @@ Spotlight/
 │   └── requirements.txt
 ├── frontend/                  Vue 3 + Vite + Tailwind + shadcn-vue
 │   ├── src/
-│   │   ├── components/        ui/, layout/, common/, pod/, dashboard/, log/, ai/
+│   │   ├── components/        ui/, layout/, common/, pod/, log/, ai/
 │   │   ├── views/             10 个页面
 │   │   ├── stores/            Pinia
 │   │   ├── domain/            纯服务：日志折叠、引用匹配、格式化
