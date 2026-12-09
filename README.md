@@ -40,9 +40,15 @@ account. Your cluster, your data, your model.
 
 ## What it looks like
 
-<img src="assets/screenshots/dashboard-dark.jpeg" alt="Spotlight's Overview page: a triage board that names the three pods restarting most, the warning count, and the pod phase distribution — on one screen." width="100%" />
+<img src="assets/screenshots/diagnosis-dark.jpeg" alt="The Pod detail page in dark theme: the log stage on the left with severity chips and a JSON field filter, the AI log analysis panel docked on the right — the excerpt to be sent, a root-cause answer citing lines L3, L4 and L5, and a suggested fix." width="100%" />
 
-<sub>The Overview page answers one question — what to look at first — instead of listing everything at once.</sub>
+<sub>Logs, the model's answer and its evidence on one screen. Every quoted line is a
+citation badge (L3 · L4 · L5) that jumps the log panel to that line.</sub>
+
+**The Overview page** answers one question — what to look at first — instead of
+listing everything at once.
+
+<img src="assets/screenshots/dashboard-dark.jpeg" alt="Spotlight's Overview page: a triage board that names the three pods restarting most, the warning count, and the pod phase distribution — on one screen." width="100%" />
 
 Every context in your kubeconfig, switchable live. No restart, no rebuild.
 

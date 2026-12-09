@@ -37,9 +37,13 @@ Spotlight 告诉你***为什么***。
 
 ## 它长什么样
 
-<img src="assets/screenshots/dashboard-dark.jpeg" alt="Spotlight 的总览页：一块分诊板，直接点名重启最多的三个 Pod、告警数量和 Pod 阶段分布，一屏看完。" width="100%" />
+<img src="assets/screenshots/diagnosis-dark.jpeg" alt="暗色主题的 Pod 详情页：左侧是带严重度芯片和 JSON 字段筛选的日志舞台，右侧停靠着 AI 日志分析面板 —— 将要发出的日志片段、一份引用了 L3、L4、L5 三行的根因分析，以及修复建议。" width="100%" />
 
-<sub>总览页只回答一个问题 —— 先看谁 —— 而不是把所有东西一次性列出来。</sub>
+<sub>日志、模型的答案和它的证据在一屏之内。被引用的每一行都是一个角标（L3 · L4 · L5），点一下日志面板就跳到那一行。</sub>
+
+**总览页**只回答一个问题 —— 先看谁 —— 而不是把所有东西一次性列出来。
+
+<img src="assets/screenshots/dashboard-dark.jpeg" alt="Spotlight 的总览页：一块分诊板，直接点名重启最多的三个 Pod、告警数量和 Pod 阶段分布，一屏看完。" width="100%" />
 
 kubeconfig 里的每个 context 都能实时切换，不用重启，不用重新构建。
 
