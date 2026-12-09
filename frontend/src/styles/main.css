@@ -582,6 +582,20 @@
     background-color: var(--lamp-row-bg);
   }
 
+  /*
+   * 引用跳转落到的那一行（AI 答案里的角标点下来）。
+   *
+   * 与 `.lamp-row` 同一种读法 —— 「注意力该落在这里」，而不是第五个状态色。
+   * 分开一个类是必须的：`.lamp-row` 是「下一个错误」的专有标记（One Bright
+   * Thing Rule），而引用跳转指向的行往往不是 ERROR，不该占那个位置。
+   *
+   * 位置：跳过去之后这一行在视口顶**下面一行**（`revealGroup` 留了一行上边距），
+   * 所以底色比贴边光标更合适 —— 读者要的是「就是这一行」。
+   */
+  .cite-row {
+    background-color: var(--lamp-row-bg);
+  }
+
   /* 「下一个」光标：贴在那一行左缘的一道暖光。 */
   .next-cursor {
     position: absolute;

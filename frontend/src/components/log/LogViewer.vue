@@ -1803,6 +1803,30 @@ const focusKey = ref<string | null>(null)
 const focusing = ref(false)
 let focusTimer: ReturnType<typeof setTimeout> | null = null
 
+/**
+ * 引用跳转落到的那一行（AI 答案里的角标点下来）。
+ *
+ * **与 `focusKey` 分开。** `focusKey` 是「下一个错误」的唯一定义（DESIGN.md
+ * 的 One Bright Thing Rule：全界面只有一个最亮的东西），而引用跳转指向的行往往
+ * 是 INFO —— 把光标从真错误上移走等于把读者的「先看谁」弄丢了。
+ *
+ * 但跳转**需要**视觉确认：实测（真实集群）scrollTop 正确变了（11697 → 6908）
+ * 且不漂移，而 `.lamp-row` 数量为 0 —— 读者看不出自己到了哪一行。原先的做法是
+ * `focusKey` 存下再还回去，而 `revealGroup` 正是靠 `flashFocus` 设置那个高亮的，
+ * 于是引用跳转把自己的反馈一起抹掉了。
+ */
+const citedKey = ref<string | null>(null)
+let citedTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 高亮持续多久（与跳到错误的压暗同一量级）。 */
+const CITE_FLASH_MS = 2600
+
+function flashCited(key: string): void {
+  citedKey.value = key
+  if (citedTimer) clearTimeout(citedTimer)
+  citedTimer = setTimeout(() => { citedKey.value = null }, CITE_FLASH_MS)
+}
+
 function flashFocus(key: string): void {
   focusKey.value = key
   focusing.value = true
@@ -1830,7 +1854,6 @@ watch(groups, (gs) => {
 }, { immediate: true })
 
 onUnmounted(() => { if (focusTimer) clearTimeout(focusTimer) })
-
 function severityBorderFor(s: string): string {
   const k = s.toLowerCase()
   if (SEV_FATAL_KEYS.has(k)) return 'border-l-error'
@@ -2437,6 +2460,8 @@ function revealLine(text: string): void {
     const keep = focusKey.value
     revealGroup(hit.g, hit.gi, hit.at)
     focusKey.value = keep
+    // 但跳转本身要有视觉确认 —— 用独立的 citedKey（见它的注释）。
+    flashCited(hit.g.key)
   }
   let hit = find()
   if (!hit) {
@@ -3013,9 +3038,10 @@ const helpRows = computed(() => [
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
+                group.key === citedKey && 'cite-row',
                 focusing && group.key !== focusKey && 'opacity-50',
               )"
-              v-memo="[group.lines[0].raw.content, group.lines[0].raw.severity, jsonExpanded.has(`${group.key}`), group.lines[0].traceId, truncatedExpanded.has(group.lines[0].raw.content), wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing]"
+              v-memo="[group.lines[0].raw.content, group.lines[0].raw.severity, jsonExpanded.has(`${group.key}`), group.lines[0].traceId, truncatedExpanded.has(group.lines[0].raw.content), wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing, citedKey]"
             >
               <!-- 「下一个」光标：常驻在当前视图第一个 ERROR 上。 -->
               <span v-if="group.key === focusKey" class="next-cursor" aria-hidden="true" />
@@ -3149,9 +3175,10 @@ const helpRows = computed(() => [
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
+                group.key === citedKey && 'cite-row',
                 focusing && group.key !== focusKey && 'opacity-50',
               )"
-              v-memo="[group.lines.length, group.expanded, group.lines[0].raw.content, group.lines[0].traceId, wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing]"
+              v-memo="[group.lines.length, group.expanded, group.lines[0].raw.content, group.lines[0].traceId, wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing, citedKey]"
               role="button"
               tabindex="0"
               :aria-expanded="group.expanded"

@@ -121,3 +121,48 @@ describe('LogViewer — 引用跳转', () => {
     expect(lamp.some((r) => r.text().includes('the exact line the model quoted verbatim'))).toBe(false)
   })
 })
+
+/**
+ * 真实集群走查发现的第二个缺陷：跳转后**没有任何视觉确认**。
+ *
+ * `revealLine` 为了不偷走「下一个错误」的光标，把 `focusKey` 存下又还回去 ——
+ * 而 `revealGroup` 正是靠 `flashFocus` 设置那个高亮的，于是引用跳转把它的
+ * 视觉反馈一起抹掉了。实测：scrollTop 正确变化（11697 → 6908）且不漂移，但
+ * `.lamp-row` 数量为 0，读者看不出「我到了哪一行」。
+ *
+ * 引用跳转需要自己的高亮，且不占「下一个错误」的光标（那个光标是
+ * DESIGN.md 的 One Bright Thing Rule：全界面只有一个最亮的东西）。
+ */
+describe('LogViewer — 引用跳转的视觉确认', () => {
+  it('跳转后那一行带高亮', async () => {
+    const quoted = line('the exact line the model quoted verbatim', 'info')
+    const w = mountViewer([line('an error line worth looking at first', 'error'), quoted])
+    await w.vm.$nextTick()
+    ;(w.vm as unknown as Exposed).revealLine('the exact line the model quoted verbatim')
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    // 被引用的那一行必须有一个可辨认的标记。
+    // （高亮类挂在组**内部**的行上，不在 `[data-gkey]` 包装元素上 ——
+    //   `lamp-row` / `next-cursor` 也是如此。）
+    const marked = w.findAll('.cite-row')
+    expect(marked.length, '跳转后没有任何一行被高亮').toBeGreaterThan(0)
+    expect(marked.some((r) => r.text().includes('the exact line the model quoted verbatim')),
+      '高亮不在被引用的那一行上').toBe(true)
+  })
+
+  // 「下一个错误」的光标不能被引用跳转带走 —— 它回答的是「先看谁」。
+  it('不夺走「下一个错误」的光标', async () => {
+    const err = line('an error line worth looking at first', 'error')
+    const quoted = line('the exact line the model quoted verbatim', 'info')
+    const w = mountViewer([err, quoted])
+    await w.vm.$nextTick()
+    ;(w.vm as unknown as Exposed).revealLine('the exact line the model quoted verbatim')
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    // 第一个 ERROR 仍然带着 next-cursor，且不在被引用的那一行上。
+    const cursorRows = w.findAll('[data-gkey]').filter((r) => r.find('.next-cursor').exists())
+    expect(cursorRows.length).toBe(1)
+    expect(cursorRows[0]!.text()).toContain('an error line worth looking at first')
+    expect(cursorRows[0]!.text()).not.toContain('the exact line the model quoted verbatim')
+  })
+})

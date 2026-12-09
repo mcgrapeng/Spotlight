@@ -68,6 +68,22 @@ const excerptIndex = computed(() =>
 )
 
 /**
+ * 剥掉模型给引用行加的列表前缀。
+ *
+ * 后端 prompt 的模板是 `- {line}`（`app/infrastructure/ai/prompts/templates.py`），
+ * 实测模型逐字照办：代码块里每一行都以 `- ` 开头。而 `findCitation` 只做**整行
+ * 精确相等**（猜错的代价是一个指向错误行的「证据」），所以不剥掉就永远匹配不上。
+ *
+ * 只剥 `-` / `*` / `+` / `1.` / `1)` 这几种**列表**标记，且要求后面跟空白 ——
+ * 日志行本身以 `-` 开头是可能的（负数、`--flag`），而那些后面不跟空白。
+ * 剥不掉就原样返回：宁可不给角标，也不改读者看到的文本。
+ */
+function stripListMark(line: string): string {
+  const m = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/)
+  return m ? m[1]! : line
+}
+
+/**
  * 一个逐字引用的片段 → 「第 N 行」的角标。
  *
  * 匹配不上就返回 null，答案照常显示 —— 不给一个猜错的证据（见 aiCitations.ts
@@ -213,9 +229,32 @@ function renderBlock(block: Block): VNode {
         block.items.map((item) => h('li', [h(Inline, { nodes: item })])),
       )
     case 'code':
+      // 逐行渲染，而不是整块一个 text node。
+      //
+      // **真实集群走查发现的缺陷：** 模型按 prompt 的模板把逐字引用放在
+      // ```text 代码块里（实测 `zhiman38_27b` 的答案有 2 个 pre、210 处可匹配
+      // 行），而角标只挂在**行内** `code` 上 —— 代码块走的是这条分支，于是一个
+      // 角标都不出现。读者看得见模型引用的日志行，却点不到那一行：这个功能在
+      // 真实场景下从未兑现。
+      //
+      // `whitespace-pre` 保留：每行仍然是一个 block，行尾的角标不会破坏等宽
+      // 对齐（角标在行末，不在行首）。
       return h('pre', {
         class: 'my-2 bg-muted border border-border rounded-md p-3 overflow-x-auto text-xs font-mono text-foreground whitespace-pre',
-      }, [h('code', block.code)])
+      }, [
+        h('code', block.code.split('\n').flatMap((line, i) => {
+          // 模型给的模板是 `- {line}`，所以剥掉列表前缀再匹配（见 stripListMark）。
+          // 匹配用的始终是**剥完之后**的那一行 —— 带出去的也必须是它，否则
+          // `revealLine` 在缓冲里找不到（它按整行精确相等找）。
+          const badge = citationBadge(stripListMark(line))
+          const row: VNode[] = [h('span', line)]
+          if (badge) row.push(badge)
+          // 行与行之间补回换行：现在每行是独立元素，`whitespace-pre` 管不到元素
+          // 之间。空行也要占一行，否则代码块的空行会消失。
+          if (i > 0) row.unshift(h('span', '\n'))
+          return row
+        })),
+      ])
     case 'quote':
       return h('blockquote', {
         class: 'my-2 border-l-2 border-border pl-3 text-muted-foreground',

@@ -117,3 +117,70 @@ describe('MarkdownAnswer — 引用角标可以点', () => {
     expect(w.findAll('button')).toHaveLength(0)
   })
 })
+
+/**
+ * 真实集群走查发现的缺陷：模型按 prompt 要求把逐字引用放在 ```text 代码块里
+ * （实测 `zhiman38_27b` 的答案有 2 个 pre、210 处可匹配行），而角标只挂在
+ * **行内** `code` 上 —— 代码块走 `renderBlock` 的另一条分支，一个角标都不出现。
+ *
+ * 也就是说这个功能在真实场景下从未兑现：读者看得见模型引用的日志行，却点不到
+ * 那一行。
+ */
+describe('MarkdownAnswer — 代码块里的引用', () => {
+  const badgeTexts = (w: ReturnType<typeof render>) =>
+    w.findAll('button').map((b) => b.text().trim()).filter((t) => /^L\d+$/.test(t))
+
+  it('代码块里逐字引用的行标出行号', () => {
+    const w = render(
+      '## Suspicious Log Lines\n\n```text\n2026-01-01 00:00:02 ERROR OOMKilled container web\n```\n',
+      EXCERPT,
+    )
+    expect(badgeTexts(w)).toEqual(['L2'])
+  })
+
+  // 模型实测输出的是带 `- ` 的列表（prompt 给的模板就是这样）。
+  it('剥掉模型加的 "- " 列表前缀后仍能匹配', () => {
+    const w = render(
+      '```text\n- 2026-01-01 00:00:02 ERROR OOMKilled container web\n- 2026-01-01 00:00:03 WARN back-off restarting failed container\n```\n',
+      EXCERPT,
+    )
+    expect(badgeTexts(w)).toEqual(['L2', 'L3'])
+  })
+
+  it('代码块里每一行各自一个角标', () => {
+    const w = render(
+      '```\n2026-01-01 00:00:01 INFO starting up\n2026-01-01 00:00:03 WARN back-off restarting failed container\n```\n',
+      EXCERPT,
+    )
+    expect(badgeTexts(w)).toEqual(['L1', 'L3'])
+  })
+
+  // 不给一个猜错的证据 —— 代码块里匹配不上的行照常显示，只是没有角标。
+  it('代码块里匹配不上的行不标角标', () => {
+    const w = render('```\n2026-01-01 00:00:09 ERROR something else entirely\n```\n', EXCERPT)
+    expect(badgeTexts(w)).toEqual([])
+    expect(w.text()).toContain('something else entirely')
+  })
+
+  // 代码块不是引用列表：模型也会拿它装命令、配置、堆栈。
+  it('普通代码块不产生角标', () => {
+    const w = render('```\nkubectl describe pod nginx\nkubectl logs nginx\n```\n', EXCERPT)
+    expect(badgeTexts(w)).toEqual([])
+  })
+
+  it('代码块里的角标点击后带出那一行原文', () => {
+    const w = render(
+      '```text\n- 2026-01-01 00:00:02 ERROR OOMKilled container web\n```\n',
+      EXCERPT,
+    )
+    const badge = w.findAll('button').find((b) => b.text().trim() === 'L2')!
+    badge.trigger('click')
+    expect(w.emitted('cite')).toEqual([['2026-01-01 00:00:02 ERROR OOMKilled container web']])
+  })
+
+  // 行内 code 的行为不能因为这次修复而改变。
+  it('行内 code 的角标不受影响', () => {
+    const w = render('根因：`2026-01-01 00:00:02 ERROR OOMKilled container web`', EXCERPT)
+    expect(badgeTexts(w)).toEqual(['L2'])
+  })
+})
