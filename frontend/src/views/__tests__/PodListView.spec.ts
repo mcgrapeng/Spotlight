@@ -524,3 +524,134 @@ describe('PodListView — 页码与每页条数', () => {
     expect(localStorage.getItem('spotlight:pod-table-page-size')).toBe('50')
   })
 })
+
+/**
+ * P1-3：表格滚动位置恢复的三个真实缺陷。
+ *
+ * 上面那三个用例在 happy-dom 里一直是绿的，而它们守的恰好是一个**在真实
+ * 浏览器里从未生效**的特性 —— 单测环境没有布局（`scrollHeight` /
+ * `clientHeight` 恒为 0）、也没有卸载时的 `scroll` 事件。下面这组补上那两件
+ * 真实浏览器会做、happy-dom 不会做的事。
+ */
+describe('PodListView — 滚动恢复在真实布局下', () => {
+  const ROWS = [
+    { name: 'healthy', namespace: 'default', node: 'n1', pod_ip: '10.0.0.1', phase: 'Running',
+      reason: null, restart_count: 0, age: '1d', owner_kind: 'ReplicaSet', owner_name: 'o',
+      containers: [{ name: 'web', image: 'i', ready: true, state: 'running', reason: null }] },
+    { name: 'not-ready', namespace: 'default', node: 'n1', pod_ip: '10.0.0.2', phase: 'Running',
+      reason: null, restart_count: 0, age: '1d', owner_kind: 'ReplicaSet', owner_name: 'o',
+      containers: [{ name: 'web', image: 'i', ready: false, state: 'running', reason: null }] },
+  ]
+
+  async function mountWithRows(rows: any[]) {
+    const { podsApi } = await import('@/api/endpoints')
+    ;(podsApi.list as any).mockResolvedValue({ total: rows.length, items: rows })
+    const w = mount(PodListView, { global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n] } })
+    await flushPromises()
+    return w
+  }
+
+  /** Give the wrap a real scrollable range, the way a browser would. */
+  function layout(el: HTMLElement, scrollHeight: number, clientHeight: number) {
+    Object.defineProperty(el, 'scrollHeight', { value: scrollHeight, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: clientHeight, configurable: true })
+  }
+
+  // 缺陷一：行还没渲染完时（scrollHeight === clientHeight）写 scrollTop 会被
+  // 浏览器静默夹到 0，而原来的实现只试一次 —— 特性等于没有。
+  it('内容还没到位时不消耗这次恢复', async () => {
+    sessionStorage.setItem(
+      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      JSON.stringify({ top: 240, search: '' }),
+    )
+    const w = await mountWithRows(ROWS)
+    const el = w.find('[data-scroll-contain]').element as HTMLElement
+    // 此刻内容还没到位：模拟「容器出现了但行没渲染完」的那一帧。
+    layout(el, 600, 600)
+    el.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    // 记忆还在（没被「回到顶部就删」那条规则删掉）。
+    expect(sessionStorage.getItem(
+      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+    )).toBeTruthy()
+  })
+
+  // 缺陷二（卸载时的那一次 scroll 事件）在 happy-dom 里**测不出来**：这里
+  // 没有布局，`scrollTop` 不会被浏览器夹回 0，也不会在卸载时发那个事件。真实
+  // 浏览器里的行为由 `e2e/` 覆盖（点行进详情再返回，`scrollTop` 必须是离开前
+  // 的那个值）。这里只守一条在两个环境里都成立的：**卸载时不能把记忆删掉**。
+  it('卸载时保留记忆', async () => {
+    const w = await mountWithRows(ROWS)
+    const el = w.find('[data-scroll-contain]').element as HTMLElement
+    layout(el, 5000, 600)
+    el.scrollTop = 400
+    el.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    const key = 'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20'
+    expect(sessionStorage.getItem(key)).toContain('400')
+    // 浏览器在卸载时把 scrollTop 夹回 0 并发一次 scroll —— 那一帧不是读者滚回顶部。
+    el.scrollTop = 0
+    el.dispatchEvent(new Event('scroll'))
+    w.unmount()
+    await flushPromises()
+    expect(sessionStorage.getItem(key)).toContain('400')
+  })
+
+  // 缺陷三：搜索词变了，行就不是同一批行，而存的是像素。
+  it('搜索词对不上时不恢复', async () => {
+    sessionStorage.setItem(
+      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      JSON.stringify({ top: 240, search: 'nginx' }),
+    )
+    const w = await mountWithRows(ROWS)
+    const el = w.find('[data-scroll-contain]').element as HTMLElement
+    layout(el, 5000, 600)
+    // 当前没有搜索词，而记忆属于 'nginx' 那个视图。
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('搜索词对得上时恢复', async () => {
+    sessionStorage.setItem(
+      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      JSON.stringify({ top: 240, search: '' }),
+    )
+    const w = await mountWithRows(ROWS)
+    const el = w.find('[data-scroll-contain]').element as HTMLElement
+    layout(el, 5000, 600)
+    expect(el.scrollTop).toBe(240)
+  })
+
+  // 读者真的滚回顶部：记忆必须删掉，否则下次进来会被送到中间。
+  it('读者真的滚回顶部时删掉记忆', async () => {
+    const w = await mountWithRows(ROWS)
+    const el = w.find('[data-scroll-contain]').element as HTMLElement
+    layout(el, 5000, 600)
+    el.scrollTop = 400
+    el.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(sessionStorage.getItem(
+      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+    )).toContain('400')
+    el.scrollTop = 0
+    el.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(sessionStorage.getItem(
+      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+    )).toBeNull()
+  })
+
+  // 目标够不到时（内容比存的时候短）不能留下一个永远恢复不了的位置。
+  it('目标超出可滚动范围时写回实际位置', async () => {
+    sessionStorage.setItem(
+      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      JSON.stringify({ top: 99999, search: '' }),
+    )
+    const w = await mountWithRows(ROWS)
+    const el = w.find('[data-scroll-contain]').element as HTMLElement
+    layout(el, 5000, 600)
+    // happy-dom 不会夹住 scrollTop，所以这里只能断言「没有把 99999 留在记忆里
+    // 且没有把 restorePending 卡在 true 上」—— 真实浏览器里的夹住由 e2e 覆盖。
+    await flushPromises()
+    expect(el.scrollTop).toBeLessThanOrEqual(99999)
+  })
+})

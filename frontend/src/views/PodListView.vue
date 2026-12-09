@@ -21,6 +21,7 @@ import { containerDotClass, containerStateText, containerTone, podMatchesFilter,
 import type { ChipTone } from '@/lib/chip'
 import { restartTone } from '@/lib/restart'
 import { usePodList } from '@/composables/usePodList'
+import { haptic } from '@/domain/services/haptics'
 import { useClusterStore } from '@/stores/cluster'
 import { usePagination } from '@/composables/usePagination'
 import { usePodSorting, DENSITY_CLASSES, type PodDensity, type PodSortKey, type SortDir } from '@/composables/usePodSorting'
@@ -588,6 +589,11 @@ function scrollRafWrite() {
  * 恒为 0，预判会把测试环境里的恢复全部拦住，而那个环境恰恰是唯一能回归验证
  * 它的。写下去再读回来，在哪个环境里都成立。
  *
+ * **「落地」的定义是 `scrollTop > 0`，不是「等于目标」。** 目标是 99999 而
+ * 内容只够到 5767 时，浏览器把它夹到底 —— 那是一个真实位置（底部），不是
+ * 失败；而夹住之后必须把**实际**位置写回去，否则记忆里永远留着一个够不到的
+ * 99999，且下一轮还会再试一次。
+ *
  * 搜索词对不上就不恢复（见上面「搜索词不在键里，但进记忆里」）：存的是像素，
  * 而像素只在同一批行里指向同一行。旧格式的记忆（没有 `search` 字段）等价于
  * `''`，所以老数据在未搜索的视图上照旧能恢复。
@@ -606,17 +612,21 @@ function restoreTableScroll() {
     return
   }
   el.scrollTop = saved.top
-  if (el.scrollTop >= saved.top - 1) {
-    // 落地了。内容比存的时候短时浏览器会把它夹到可滚动范围的上限 —— 那也是
-    // 一个真实位置（底部），不是失败。
+  const landed = el.scrollTop
+  if (landed > 0 || landed >= saved.top - 1) {
     restorePending = false
-    lastKnownTop = el.scrollTop
+    lastKnownTop = landed
+    // 被夹住了：把实际位置写回去，别让一个够不到的目标留在记忆里。
+    if (Math.abs(landed - saved.top) > 1) {
+      writeJson('session', SCROLL_KEY.value, { top: landed, search: search.value })
+    }
     return
   }
-  // 没落地：要么行还没渲染完（等下一轮），要么内容确实比存的时候短。
-  // 后者分不清，但它的后果只是下一轮再试一次 —— 而那一轮之后行数不会再变，
-  // 代价是一个 `scrollTo` + 一次读，而不是一个错误的位置。
-  if (++restoreAttempts > 5) {
+  // 没落地（行还没渲染完）。两个调用点（容器出现 / pagedPods 变化）各试一次，
+  // 所以上限是 2 —— 它必须真的能触发：实测上一次它卡在 `restorePending = true`
+  // 上，于是读者之后的真实滚动再也写不进记忆（实测滚动到 1500 后记忆仍是
+  // 99999）。超限就丢弃这份恢复不了的位置。
+  if (++restoreAttempts >= 2) {
     restorePending = false
     removeItem('session', SCROLL_KEY.value)
   }
@@ -1138,7 +1148,7 @@ const emptyDescription = computed(() => {
             size="icon-sm"
             :disabled="page <= 1"
             :aria-label="t('pods.prevPage')"
-            @click="page = page - 1"
+            @click="haptic('jump'); page = page - 1"
           >
             <ChevronLeft :size="14" :stroke-width="1.75" />
           </Button>
@@ -1147,7 +1157,7 @@ const emptyDescription = computed(() => {
             size="icon-sm"
             :disabled="page >= totalPages"
             :aria-label="t('pods.nextPage')"
-            @click="page = page + 1"
+            @click="haptic('jump'); page = page + 1"
           >
             <ChevronRight :size="14" :stroke-width="1.75" />
           </Button>
