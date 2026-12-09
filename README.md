@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/license-MIT-0B0E13?style=flat-square&labelColor=0B0E13" alt="MIT" />
+  <img src="https://img.shields.io/badge/license-Apache_2.0-0B0E13?style=flat-square&labelColor=0B0E13" alt="Apache 2.0" />
   <img src="https://img.shields.io/badge/python-3.11%2B-326CE5?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+" />
   <img src="https://img.shields.io/badge/node-%E2%89%A520-42b883?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 20+" />
   <img src="https://img.shields.io/badge/kubernetes-1.29%2B-326CE5?style=flat-square&logo=kubernetes&logoColor=white" alt="Kubernetes 1.29+" />
@@ -455,7 +455,7 @@ Spotlight/
 ├── assets/                    brand SVGs (generated) + README screenshots
 ├── scripts/gen-brand-assets.py
 ├── DESIGN.md · PRODUCT.md     design system and product position
-├── LICENSE                    MIT
+├── LICENSE                    Apache-2.0
 └── README.md · README.zh-CN.md
 ```
 
@@ -479,7 +479,7 @@ Spotlight/
 
 <div align="center">
 
-MIT © Spotlight contributors
+[Apache License 2.0](./LICENSE) © Spotlight contributors
 
 <br/>
 

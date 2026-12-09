@@ -5,7 +5,7 @@
   "private": true,
   "type": "module",
   "author": "Spotlight contributors",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "homepage": "https://github.com/mcgrapeng/Spotlight",
   "scripts": {
     "dev": "vite",
