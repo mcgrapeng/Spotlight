@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Generate Spotlight's brand SVGs from one shared construction.
+"""Generate Culprit's brand SVGs from one shared construction.
 
 Every asset draws the SAME mark the app renders (`LogoMark.vue`): one luminous
 orb — the spot that needs a look — and one sweeping arc of light, its gap
-facing the orb. "Spot + Light": the two halves of the name, two shapes.
-Light warms as it focuses: cool periwinkle at the arc's tail, warm amber where
+facing the orb: the light that found it. Light warms as it focuses: cool periwinkle at the arc's tail, warm amber where
 it lands on the orb.
 
 Text is drawn as paths via the self-hosted Geist variable font, so the SVGs
@@ -52,7 +51,7 @@ ORB_HOT = "#FFF6E2"    # the hot core of the orb
 ORB_EDGE = "#E89B2E"   # the orb's falloff
 
 # ── the mark, as the app draws it ────────────────────────────────────────────
-# LogoMark.vue: 24×24 viewBox, plate rx=5. "Spot + Light": a luminous orb
+# LogoMark.vue: 24×24 viewBox, plate rx=5. A luminous orb
 # (r=3.1 at 13.3,13.3) and a sweeping arc of light (r=6.5 centred on 11.4,11.4,
 # a 250° sweep whose gap faces the orb), plus a soft warm halo under the orb.
 MARK_VB = 24.0
@@ -62,9 +61,9 @@ def mark_group(cx: float, cy: float, size: float, *, plate: bool = True,
                plate_fill: str = CARD) -> str:
     """The mark as an SVG <g>, scaled so the 24-unit box becomes `size`.
 
-    Spot + Light: one luminous orb — the spot that needs a look — and one
-    sweeping arc of light whose gap faces the orb, as if the beam just landed.
-    The arc runs the brand ramp (cool → warm): light warms as it focuses.
+    One luminous orb — the culprit, the thing that needs a look — and one
+    sweeping arc of light whose gap faces the orb, as if the light just found
+    it. The arc runs the brand ramp (cool → warm): light warms as it focuses.
     """
     s = size / MARK_VB
     out = [f'<g transform="translate({cx - size / 2:.2f} {cy - size / 2:.2f}) scale({s:.5f})">']
@@ -172,7 +171,7 @@ def gen_logo_mark() -> str:
     """128×128 favicon-grade mark."""
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" '
-        'role="img" aria-label="Spotlight">'
+        'role="img" aria-label="Culprit">'
         f'<rect width="128" height="128" rx="28" fill="{INK}" />'
         f'{mark_group(64, 64, 96, plate=True, plate_fill=INK)}'
         "</svg>\n"
@@ -184,7 +183,7 @@ def gen_logo_lockup() -> str:
     h = 120
     mark = 72
     pad = 24
-    word = "Spotlight"
+    word = "Culprit"
     size = 62
     tracking = -0.035
     font = "geist-variable.woff2"
@@ -196,7 +195,7 @@ def gen_logo_lockup() -> str:
     )
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:.0f} {h}" '
-        f'width="{width:.0f}" height="{h}" role="img" aria-label="Spotlight">'
+        f'width="{width:.0f}" height="{h}" role="img" aria-label="Culprit">'
         f'<rect width="{width:.0f}" height="{h}" fill="{INK}" />'
         f'{mark_group(pad + mark / 2, h / 2, mark, plate=True, plate_fill=CARD)}'
         f'<g fill="{TEXT}">{word_d}</g>'
@@ -220,10 +219,10 @@ def gen_banner() -> str:
     # Left column: mark + wordmark + tagline.
     mark = 92
     mark_cx, mark_cy = pad + mark / 2, 136
-    word = "Spotlight"
+    word = "Culprit"
     wsize = 78
     wtrack = -0.035
-    tagline = "A Kubernetes dashboard that thinks with you."
+    tagline = "A Kubernetes dashboard that names the culprit."
     tsize = 25
     word_d = text_path(
         word, font=sans, weight=700, size=wsize,
@@ -291,8 +290,8 @@ def gen_banner() -> str:
 
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
-        f'role="img" aria-label="Spotlight — A Kubernetes dashboard that thinks with you.">'
-        f"<title>Spotlight — A Kubernetes dashboard that thinks with you.</title>"
+        f'role="img" aria-label="Culprit — A Kubernetes dashboard that names the culprit.">'
+        f"<title>Culprit — A Kubernetes dashboard that names the culprit.</title>"
         f"<defs>"
         f'<pattern id="dots" width="32" height="32" patternUnits="userSpaceOnUse">'
         f'<circle cx="16" cy="16" r="0.6" fill="{TEXT}" opacity="0.04" />'
@@ -320,7 +319,7 @@ def gen_favicon() -> str:
     """frontend/public/logo.svg — the browser tab. Same mark, no inner plate."""
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" '
-        'role="img" aria-label="Spotlight">'
+        'role="img" aria-label="Culprit">'
         f'<rect width="32" height="32" rx="7" fill="{INK}" />'
         f'{mark_group(16, 16, 26, plate=False)}'
         "</svg>\n"

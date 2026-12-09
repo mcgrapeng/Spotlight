@@ -101,7 +101,7 @@ function mountView() {
   return w
 }
 
-const scrollKey = 'spotlight:events-scroll:demo-cluster:default:all'
+const scrollKey = 'culprit:events-scroll:demo-cluster:default:all'
 
 describe('EventsView — 滚动位置记忆', () => {
   beforeEach(() => {

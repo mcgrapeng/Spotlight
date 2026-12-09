@@ -202,7 +202,7 @@ def test_login_and_cluster_flow(fake_plugin, monkeypatch):
     body = r.json()
     assert body["ok"] is True
     assert "ctx-a" in body["kube_clusters"]
-    assert "spotlight_session" in client.cookies
+    assert "culprit_session" in client.cookies
 
     # post-login status shows session
     s1 = client.get("/api/v1/auth/status").json()
@@ -446,14 +446,14 @@ def test_require_auth_accepts_session_cookie(monkeypatch):
     monkeypatch.setenv("API_TOKEN", "s3cret")
     get_settings.cache_clear()
     s = session_store.create_session("token", Identity(username="alice"), 60)
-    require_auth(_fake_request(cookies={"spotlight_session": s.token}))
+    require_auth(_fake_request(cookies={"culprit_session": s.token}))
 
 
 def test_require_auth_rejects_garbage_session(monkeypatch):
     monkeypatch.setenv("API_TOKEN", "s3cret")
     get_settings.cache_clear()
     with pytest.raises(HTTPException):
-        require_auth(_fake_request(cookies={"spotlight_session": "nope"}))
+        require_auth(_fake_request(cookies={"culprit_session": "nope"}))
 
 
 # ── /api/v1/clusters (a real protected route) ─────────────────────────────
@@ -572,7 +572,7 @@ def test_a_failed_cluster_selection_does_not_tear_down_the_shared_dev_session(
 def test_a_cookie_naming_the_dev_session_does_not_authenticate(
     fake_plugin, monkeypatch,
 ):
-    """`spotlight_session=dev` must not be a way in.
+    """`culprit_session=dev` must not be a way in.
 
     The dev session has no kubeconfig of its own, so the K8s adapter falls
     back to the HOST kubeconfig for it — a cookie naming it would hand the

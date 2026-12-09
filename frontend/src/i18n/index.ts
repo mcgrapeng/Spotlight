@@ -35,7 +35,7 @@ export * from './types'
  * `OptionLocale` is pinned to our own `Locale` because that is exactly what
  * `createI18n` infers from `locale: initial` (`initial: Locale`).
  */
-type SpotlightI18n = I18n<{ 'zh-CN': {}; 'en-US': {} }, {}, {}, Locale, false>
+type CulpritI18n = I18n<{ 'zh-CN': {}; 'en-US': {} }, {}, {}, Locale, false>
 
 /**
  * Map a browser-reported BCP-47 tag onto one of the two supported locales.
@@ -65,7 +65,7 @@ export function resolveInitialLocale(): Locale {
   return 'zh-CN'
 }
 
-export function createSpotlightI18n(): SpotlightI18n {
+export function createCulpritI18n(): CulpritI18n {
   const initial = resolveInitialLocale()
   return createI18n({
     legacy: false,
@@ -76,10 +76,10 @@ export function createSpotlightI18n(): SpotlightI18n {
   })
 }
 
-let instance: SpotlightI18n | null = null
+let instance: CulpritI18n | null = null
 
-export function getI18n(): SpotlightI18n {
-  if (!instance) instance = createSpotlightI18n()
+export function getI18n(): CulpritI18n {
+  if (!instance) instance = createCulpritI18n()
   return instance
 }
 

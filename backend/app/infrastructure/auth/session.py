@@ -16,7 +16,7 @@ from threading import Lock
 
 from app.infrastructure.auth.plugins.base import Identity
 
-COOKIE_NAME = "spotlight_session"
+COOKIE_NAME = "culprit_session"
 SESSIONS_ROOT = Path("./data/sessions")
 MAX_SESSIONS = 256
 DEV_TOKEN = "dev"
@@ -65,7 +65,7 @@ def get_session(token: str | None) -> Session | None:
     synthetic identity behind Bearer/open-mode, it has no kubeconfig of its
     own, and the K8s adapter falls back to the HOST kubeconfig for it. A
     cookie that named it would therefore hand the host's cluster credentials
-    to anyone who typed "spotlight_session=dev" into their browser — the
+    to anyone who typed "culprit_session=dev" into their browser — the
     token value is not a proof of provenance.
     """
     if not token or token == DEV_TOKEN:

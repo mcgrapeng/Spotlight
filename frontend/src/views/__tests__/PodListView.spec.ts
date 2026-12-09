@@ -363,7 +363,7 @@ describe('PodListView — 行底色跟判定走', () => {
   // 视图的位置记忆全丢了。
   it('restores the table scroll position from sessionStorage', async () => {
     sessionStorage.setItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
       JSON.stringify({ top: 240 }),
     )
     const w = await mountWithRows(ROWS)
@@ -375,7 +375,7 @@ describe('PodListView — 行底色跟判定走', () => {
   it('does not carry a scroll position across a different sort', async () => {
     // 按重启倒序时存的位置。
     sessionStorage.setItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:restarts:desc:20:',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:restarts:desc:20:',
       JSON.stringify({ top: 240 }),
     )
     const w = await mountWithRows(ROWS)
@@ -386,7 +386,7 @@ describe('PodListView — 行底色跟判定走', () => {
 
   it('does not restore a position belonging to another view', async () => {
     sessionStorage.setItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:error:false:name:asc:20:',
+      'culprit:pod-table-scroll:demo-cluster:_all:error:false:name:asc:20:',
       JSON.stringify({ top: 240 }),
     )
     const w = await mountWithRows(ROWS)
@@ -504,13 +504,13 @@ describe('PodListView — 页码与每页条数', () => {
   })
 
   it('restores the page size from localStorage', async () => {
-    localStorage.setItem('spotlight:pod-table-page-size', '50')
+    localStorage.setItem('culprit:pod-table-page-size', '50')
     const w = await mountWithRows(MANY)
     expect(w.findAll('tbody tr').length).toBe(45)
   })
 
   it('falls back to 20 when the stored page size is not one we offer', async () => {
-    localStorage.setItem('spotlight:pod-table-page-size', '9999')
+    localStorage.setItem('culprit:pod-table-page-size', '9999')
     const w = await mountWithRows(MANY)
     expect(w.findAll('tbody tr').length).toBe(20)
   })
@@ -521,7 +521,7 @@ describe('PodListView — 页码与每页条数', () => {
     expect(select, '找不到每页条数选择器').toBeTruthy()
     select!.vm.$emit('update:modelValue', '50')
     await flushPromises()
-    expect(localStorage.getItem('spotlight:pod-table-page-size')).toBe('50')
+    expect(localStorage.getItem('culprit:pod-table-page-size')).toBe('50')
   })
 })
 
@@ -561,7 +561,7 @@ describe('PodListView — 滚动恢复在真实布局下', () => {
   // 浏览器静默夹到 0，而原来的实现只试一次 —— 特性等于没有。
   it('内容还没到位时不消耗这次恢复', async () => {
     sessionStorage.setItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
       JSON.stringify({ top: 240, search: '' }),
     )
     const w = await mountWithRows(ROWS)
@@ -572,7 +572,7 @@ describe('PodListView — 滚动恢复在真实布局下', () => {
     await flushPromises()
     // 记忆还在（没被「回到顶部就删」那条规则删掉）。
     expect(sessionStorage.getItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
     )).toBeTruthy()
   })
 
@@ -587,7 +587,7 @@ describe('PodListView — 滚动恢复在真实布局下', () => {
     el.scrollTop = 400
     el.dispatchEvent(new Event('scroll'))
     await flushPromises()
-    const key = 'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20'
+    const key = 'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20'
     expect(sessionStorage.getItem(key)).toContain('400')
     // 浏览器在卸载时把 scrollTop 夹回 0 并发一次 scroll —— 那一帧不是读者滚回顶部。
     el.scrollTop = 0
@@ -600,7 +600,7 @@ describe('PodListView — 滚动恢复在真实布局下', () => {
   // 缺陷三：搜索词变了，行就不是同一批行，而存的是像素。
   it('搜索词对不上时不恢复', async () => {
     sessionStorage.setItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
       JSON.stringify({ top: 240, search: 'nginx' }),
     )
     const w = await mountWithRows(ROWS)
@@ -612,7 +612,7 @@ describe('PodListView — 滚动恢复在真实布局下', () => {
 
   it('搜索词对得上时恢复', async () => {
     sessionStorage.setItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
       JSON.stringify({ top: 240, search: '' }),
     )
     const w = await mountWithRows(ROWS)
@@ -630,20 +630,20 @@ describe('PodListView — 滚动恢复在真实布局下', () => {
     el.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(sessionStorage.getItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
     )).toContain('400')
     el.scrollTop = 0
     el.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(sessionStorage.getItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
     )).toBeNull()
   })
 
   // 目标够不到时（内容比存的时候短）不能留下一个永远恢复不了的位置。
   it('目标超出可滚动范围时写回实际位置', async () => {
     sessionStorage.setItem(
-      'spotlight:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
+      'culprit:pod-table-scroll:demo-cluster:_all:all:false:name:asc:20',
       JSON.stringify({ top: 99999, search: '' }),
     )
     const w = await mountWithRows(ROWS)

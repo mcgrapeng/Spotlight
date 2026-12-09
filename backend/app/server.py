@@ -59,7 +59,7 @@ def build_config(**overrides) -> uvicorn.Config:
 def main() -> None:
     import argparse
 
-    p = argparse.ArgumentParser(description="Run the Spotlight API server.")
+    p = argparse.ArgumentParser(description="Run the Culprit API server.")
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--reload", action="store_true")

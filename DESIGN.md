@@ -1,5 +1,5 @@
 ---
-name: Spotlight
+name: Culprit
 description: 一个会替你想事情的 Kubernetes 驾驶舱
 colors:
   # —— 中性层：墨底 / 板面（216 色相，比中性灰多一层冷蓝）——
@@ -109,7 +109,7 @@ components:
     height: "40px"
 ---
 
-# Design System: Spotlight
+# Design System: Culprit
 
 ## Overview
 

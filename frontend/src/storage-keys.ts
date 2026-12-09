@@ -20,7 +20,7 @@
  */
 export const STORAGE_KEYS = {
   /** Pod 表格行密度（compact / standard / loose），per user */
-  podTableDensity: 'spotlight:pod-table-density',
+  podTableDensity: 'culprit:pod-table-density',
 
   /**
    * Pod 表格每页条数（10 / 20 / 50 / 100），per user。
@@ -29,10 +29,10 @@ export const STORAGE_KEYS = {
    * 条数只决定一屏能装多少 —— 把偏好写进分享链接会让同事拿到一个他没选过
    * 的页面大小。
    */
-  podTablePageSize: 'spotlight:pod-table-page-size',
+  podTablePageSize: 'culprit:pod-table-page-size',
 
   /** LogViewer wrap vs nowrap toggle */
-  appLogWrap: 'spotlight:log-wrap',
+  appLogWrap: 'culprit:log-wrap',
 
   /**
    * LogViewer recent search history (last 10 entries)。
@@ -46,7 +46,7 @@ export const STORAGE_KEYS = {
    * sessionStorage（见它们各自的注释）。搜索历史比筛选更接近「这一轮」——
    * 它甚至会预填进搜索框。
    */
-  appLogSearchHistory: 'spotlight:log-search-history',
+  appLogSearchHistory: 'culprit:log-search-history',
 
   /**
    * AI 分析发给模型的日志行数（100 / 200 / 500）。
@@ -57,16 +57,16 @@ export const STORAGE_KEYS = {
    *
    * 进个人偏好而不进 URL：它不决定屏幕上剩下哪几行（那个才该跟着分享链接走）。
    */
-  appAiExcerptLines: 'spotlight:ai-excerpt-lines',
+  appAiExcerptLines: 'culprit:ai-excerpt-lines',
 
   /** cluster store active cluster + namespace — survives reload */
-  appClusterSelection: 'spotlight.selection.v2',
+  appClusterSelection: 'culprit.selection.v2',
 
   /** UI locale ('zh-CN' | 'en-US') — survives reload, user-controlled */
-  appLocale: 'spotlight.locale',
+  appLocale: 'culprit.locale',
 
   /** Theme mode ('light' | 'dark' | 'system') — survives reload, user-controlled */
-  appThemeMode: 'spotlight.theme-mode',
+  appThemeMode: 'culprit.theme-mode',
 
   // ─── sessionStorage ───────────────────────────────────────────
   /**
@@ -81,7 +81,7 @@ export const STORAGE_KEYS = {
    * 同样成立。
    */
   sessionLogScroll: (cluster: string, namespace: string, pod: string) =>
-    `spotlight:log-scroll:${cluster}:${namespace}:${pod}`,
+    `culprit:log-scroll:${cluster}:${namespace}:${pod}`,
 
   /**
    * LogViewer 的**筛选**（级别档位 / 未识别 / 容器 / 搜索词）。
@@ -103,7 +103,7 @@ export const STORAGE_KEYS = {
    * 输入框显得「记得他打到一半的话」。
    */
   sessionLogFilter: (cluster: string, namespace: string, pod: string) =>
-    `spotlight:log-filter:${cluster}:${namespace}:${pod}`,
+    `culprit:log-filter:${cluster}:${namespace}:${pod}`,
 
   // ─── useCachedFetch keys ───────────────────────────────────────
   // Passed to useCachedFetch; it prefixes them with `cached:` itself. Only

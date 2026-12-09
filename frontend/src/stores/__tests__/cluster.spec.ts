@@ -8,7 +8,7 @@ vi.mock('@/api/endpoints', () => ({
   namespacesApi: { list: vi.fn() },
 }))
 
-const STORAGE_KEY = 'spotlight.selection.v2'
+const STORAGE_KEY = 'culprit.selection.v2'
 
 describe('cluster store', () => {
   beforeEach(() => {
@@ -97,7 +97,7 @@ describe('cluster store', () => {
     store.setNamespace('payments')
     localStorage.setItem('cached:cache:namespaces:prod', '{"value":["a"],"ts":1}')
     localStorage.setItem('cached:cache:nodes:prod', '{"value":[],"ts":1}')
-    localStorage.setItem('spotlight-sidebar-collapsed', '1')   // a user pref, must survive
+    localStorage.setItem('culprit-sidebar-collapsed', '1')   // a user pref, must survive
 
     store.reset()
 
@@ -108,7 +108,7 @@ describe('cluster store', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
     expect(localStorage.getItem('cached:cache:namespaces:prod')).toBeNull()
     expect(localStorage.getItem('cached:cache:nodes:prod')).toBeNull()
-    expect(localStorage.getItem('spotlight-sidebar-collapsed')).toBe('1')
+    expect(localStorage.getItem('culprit-sidebar-collapsed')).toBe('1')
   })
 
   it('setNamespace persists to localStorage', () => {

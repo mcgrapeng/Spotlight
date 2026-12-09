@@ -86,7 +86,7 @@ def _synth_kubeconfig(
 ) -> tuple[bytes, str]:
     """A one-context kubeconfig for the API-Server forms."""
     name = _context_name(urlparse(server).netloc)
-    cluster, user_name = "spotlight-credentials", "spotlight-credentials"
+    cluster, user_name = "culprit-credentials", "culprit-credentials"
     lines = [
         "apiVersion: v1",
         "kind: Config",

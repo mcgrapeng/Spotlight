@@ -428,7 +428,7 @@ const SCROLL_KEY = computed(() =>
   // 搜索词**不进**键：它在键里时每敲一个字符就换一次键，一次搜索把整个
   // 视图的位置记忆全丢；而搜索词的键下面的问题是同一个视图吗？不是 ——
   // 读者搜到一条告警滚下去看，他回来时要的正是那个位置。
-  `spotlight:events-scroll:${cluster.activeCluster ?? ''}:${cluster.activeNamespace}:${typeFilter.value}`,
+  `culprit:events-scroll:${cluster.activeCluster ?? ''}:${cluster.activeNamespace}:${typeFilter.value}`,
 )
 
 interface ScrollMemory {

@@ -283,7 +283,7 @@ def test_users_manage_cannot_grant_itself_the_admin_role(client, repo):
     repo.users["mallory"] = AppUser(
         id=2, username="mallory", roles=("ops",), disabled=False,
     )
-    client.cookies.set("spotlight_session", _session_for("mallory"))
+    client.cookies.set("culprit_session", _session_for("mallory"))
 
     r = client.put("/api/v1/permissions/users/mallory", json={"roles": ["admin"]})
 
@@ -297,7 +297,7 @@ def test_creating_a_role_beyond_the_callers_permissions_is_refused(client, repo)
     repo.users["mallory"] = AppUser(
         id=2, username="mallory", roles=("ops",), disabled=False,
     )
-    client.cookies.set("spotlight_session", _session_for("mallory"))
+    client.cookies.set("culprit_session", _session_for("mallory"))
 
     r = client.post(
         "/api/v1/permissions/roles",

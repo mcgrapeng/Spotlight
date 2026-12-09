@@ -21,7 +21,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "spotlight"
+    app_name: str = "culprit"
     log_level: str = "INFO"
 
     # K8s / kubeconfig

@@ -780,7 +780,7 @@ describe('LogViewer failure state', () => {
  */
 describe('LogViewer — 筛选持久化', () => {
   // cluster / namespace / podName 都缺省为空串，所以键是 `…log-filter:::`。
-  const KEY = 'spotlight:log-filter:::'
+  const KEY = 'culprit:log-filter:::'
 
   function mountWith(lines: LogLineOut[], props: Record<string, unknown> = {}) {
     return mount(LogViewer, {

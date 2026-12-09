@@ -2961,7 +2961,7 @@ const helpRows = computed(() => [
       1.116:1）。主主题是暗色，所以这个不一致只在最常用的主题下显形。
     -->
     <div
-      id="spotlight-log-scroll"
+      id="culprit-log-scroll"
       ref="scrollEl"
       class="log-scroll h-full flex-1 min-w-0 overflow-auto bg-background"
       role="log"

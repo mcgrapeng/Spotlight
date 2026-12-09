@@ -96,8 +96,8 @@ for (const theme of ['light', 'dark']) {
     const page = await ctx.newPage()
     await installMocks(page)
     await page.addInitScript((t) => {
-      localStorage.setItem('spotlight.theme-mode', t)
-      localStorage.setItem('spotlight.locale', 'zh-CN')
+      localStorage.setItem('culprit.theme-mode', t)
+      localStorage.setItem('culprit.locale', 'zh-CN')
     }, theme)
     await page.goto(BASE + p.url, { waitUntil: 'networkidle' })
     await page.waitForTimeout(700)

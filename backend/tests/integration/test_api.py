@@ -369,7 +369,7 @@ def test_favorites_are_scoped_to_their_owner(client):
 
     other = TestClient(app)
     token = session_store.create_session("token", Identity(username="bob"), 60).token
-    other.cookies.set("spotlight_session", token)
+    other.cookies.set("culprit_session", token)
 
     assert other.get("/api/v1/favorites").json() == []
     assert other.delete(f"/api/v1/favorites/{fav_id}").status_code == 404

@@ -4,9 +4,9 @@ withDefaults(defineProps<{ size?: number | string }>(), { size: 24 })
 
 <template>
   <!--
-    Brand mark — Spotlight. "Spot + Light": one luminous orb (the spot that
-    needs a look) and one sweeping arc of light whose gap faces the orb, as if
-    the beam just landed. The arc runs the brand ramp (cool #8FB2FF → warm
+    Brand mark — Culprit. One luminous orb — the culprit, the thing that
+    needs a look — and one sweeping arc of light whose gap faces the orb, as
+    if the light just found it. The arc runs the brand ramp (cool #8FB2FF → warm
     #FFC66D): light warms as it focuses.
     Same geometry as scripts/gen-brand-assets.py and /public/logo.svg (the
     favicon): plate rx=5, orb r=3.1 at (13.3, 13.3), arc r=6.5 centred on

@@ -13,7 +13,7 @@ body:
         right.
 
         **Security problem?** Do not file it here — see
-        [`SECURITY.md`](https://github.com/mcgrapeng/Spotlight/blob/master/SECURITY.md).
+        [`SECURITY.md`](https://github.com/mcgrapeng/Culprit/blob/master/SECURITY.md).
 
   - type: dropdown
     id: layer
@@ -65,7 +65,7 @@ body:
         The console does not phone home, so nothing is collected automatically.
         Fill in what you know — leave the rest blank.
       value: |
-        Spotlight commit or version:
+        Culprit commit or version:
         Backend Python:
         Node / pnpm:
         Cluster version (kubelet or `kubectl version`):
@@ -93,5 +93,5 @@ body:
         A quick check before filing, because these come up often and are
         deliberate — see `PRODUCT.md`.
       options:
-        - label: "I understand Spotlight is read-only by design, and I am not asking it to restart, scale or delete anything."
+        - label: "I understand Culprit is read-only by design, and I am not asking it to restart, scale or delete anything."
         - label: "I understand Kubernetes terms (`CrashLoopBackOff`, `OOMKilled`, …) stay in English on purpose, so they can be copied into `kubectl`."

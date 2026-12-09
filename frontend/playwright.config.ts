@@ -104,7 +104,7 @@ if (hasBackend) {
     `[e2e] backend interpreter not found at ${BACKEND_PY} (a path). ` +
     `cluster-switch.spec.ts cannot run. Locally: cd backend && ` +
     `python -m venv .venv && pip install -r requirements.txt. ` +
-    `In CI: set SPOTLIGHT_BACKEND_PY.`
+    `In CI: set CULPRIT_BACKEND_PY.`
   if (process.env.CI) {
     throw new Error(msg)
   }

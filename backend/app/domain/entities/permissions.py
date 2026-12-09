@@ -4,7 +4,7 @@ A `Role` is a named set of permission codes. An `AppUser` is a *username*
 (the identity the auth plugin vouches for) plus the roles granted to it —
 there is no password or credential here: authentication stays the auth
 plugin's job, this layer only answers "what may this identity do inside
-Spotlight".
+Culprit".
 """
 from __future__ import annotations
 

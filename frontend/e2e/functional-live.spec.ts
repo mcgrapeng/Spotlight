@@ -519,11 +519,11 @@ test.describe('全功能走查（真实集群）', () => {
     test.skip(!p, '候选 Pod 都没有日志输出')
     await page.setViewportSize({ width: 390, height: 844 })
     // 读者没显式选过换行模式：默认值应该已经是折行。
-    await page.evaluate(() => localStorage.removeItem('spotlight:log-wrap'))
+    await page.evaluate(() => localStorage.removeItem('culprit:log-wrap'))
     await page.reload()
     await page.waitForTimeout(1500)
     const m = await page.evaluate(() => {
-      const el = document.getElementById('spotlight-log-scroll')
+      const el = document.getElementById('culprit-log-scroll')
       return el ? { sw: el.scrollWidth, cw: el.clientWidth } : null
     })
     test.skip(!m, '日志面板没挂载')

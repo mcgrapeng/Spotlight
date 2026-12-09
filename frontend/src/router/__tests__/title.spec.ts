@@ -34,7 +34,7 @@ describe('router document title', () => {
   // 5s default when the suite runs full-tilt in parallel.
   it('renders the localized title and lang on navigation', async () => {
     await gotoLogin('zh-CN')
-    expect(document.title).toBe('登录 · Spotlight')
+    expect(document.title).toBe('登录 · Culprit')
     expect(document.documentElement.lang).toBe('zh-CN')
   }, 15_000)
 
@@ -42,7 +42,7 @@ describe('router document title', () => {
     await gotoLogin('zh-CN')
     i18n.global.locale.value = 'en-US'
     await nextTick()
-    expect(document.title).toBe('Sign in · Spotlight')
+    expect(document.title).toBe('Sign in · Culprit')
     expect(document.documentElement.lang).toBe('en-US')
   })
 })

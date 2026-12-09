@@ -1,6 +1,6 @@
 # Security policy
 
-Spotlight is a read-only console that holds credentials: the kubeconfig on the
+Culprit is a read-only console that holds credentials: the kubeconfig on the
 server, per-session kubeconfigs for users who bring their own, and the API key
 of the model configured in Settings. A vulnerability here can expose a cluster.
 Please report it privately so it can be fixed before it is disclosed.
@@ -31,7 +31,7 @@ maintainer — but a report that reaches the right channel will be read.
 Of most interest, because it crosses a trust boundary the product promises to
 hold:
 
-- **Reading or writing outside the reader's own permissions.** Spotlight
+- **Reading or writing outside the reader's own permissions.** Culprit
   enforces its own permission codes (`pods.logs`, `ai.use`, …) and says a refusal
   is a refusal — a path that returns data the caller's role excludes, or that
   reports a permission denial as "this cluster has none", is a bug of this kind.
@@ -69,12 +69,12 @@ hold:
   in `backend/.env.example` and start quietly. If a setting's warning is missing
   when it should be there, or the setting does something other than its
   documentation says, that part is in scope.
-- **A reader using Spotlight to do what their own Kubernetes RBAC already
+- **A reader using Culprit to do what their own Kubernetes RBAC already
   allows.** The console is read-only: it has no code path that calls a mutating
   Kubernetes API, and the cluster's own RBAC governs what each credential can
   read.
 - **Self-hosted deployment hardening** (TLS termination, network policy, host
-  access). The README and `backend/README.md` cover the settings Spotlight
+  access). The README and `backend/README.md` cover the settings Culprit
   exposes; the rest belongs to the deployment.
 - **Vulnerabilities in dependencies.** Report those upstream. If a dependency
   upgrade needs a change in this codebase to be safe, a regular issue or PR is

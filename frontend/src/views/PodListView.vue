@@ -506,7 +506,7 @@ watch(pagedPods, () => nextTick(restoreTableScroll))
  * 是一定发生过的。
  */
 const SCROLL_KEY = computed(() =>
-  `spotlight:pod-table-scroll:${cluster.activeCluster ?? ''}:${cluster.activeNamespace}`
+  `culprit:pod-table-scroll:${cluster.activeCluster ?? ''}:${cluster.activeNamespace}`
   + `:${statusFilter.value}:${attentionOnly.value}`
   + `:${sortKey.value}:${sortDir.value}:${pageSize.value}`,
 )

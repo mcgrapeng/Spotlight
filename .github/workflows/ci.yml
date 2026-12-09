@@ -148,7 +148,7 @@ jobs:
         env:
           # The spec spawns the backend itself; point it at CI's interpreter
           # rather than a developer-style ./backend/.venv.
-          SPOTLIGHT_BACKEND_PY: python
+          CULPRIT_BACKEND_PY: python
         run: pnpm exec playwright test
 
       - uses: actions/upload-artifact@v4

@@ -69,7 +69,7 @@ describe('App — 未处理的 Promise 拒绝', () => {
     window.dispatchEvent(reject(reason))
 
     // 完整错误进 console（要复现的人去那里看）。
-    expect(spy).toHaveBeenCalledWith('[spotlight] 未处理的 Promise 拒绝', reason)
+    expect(spy).toHaveBeenCalledWith('[culprit] 未处理的 Promise 拒绝', reason)
     // 读者拿到一句人话，而不是一个静默失败。
     expect(toast.error).toHaveBeenCalledWith(i18n.global.t('fatal.unhandled'))
     spy.mockRestore()

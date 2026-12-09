@@ -6,7 +6,7 @@ export default {
     openHint: '此部署未启用登录，无需凭据即可进入。',
     openEnter: '直接进入',
     clustersUnavailable: '无法列出你可访问的集群。',
-    clustersUnavailableHint: '此时继续会看到服务端自己的集群，而不是你的，所以 Spotlight 停在了这一步。这通常是临时故障 —— 可以重试，或退出后重新登录。',
+    clustersUnavailableHint: '此时继续会看到服务端自己的集群，而不是你的，所以 Culprit 停在了这一步。这通常是临时故障 —— 可以重试，或退出后重新登录。',
     retryClusters: '重试',
     optional: '(可选)',
     otpPlaceholder: '例如 123456',
@@ -114,7 +114,7 @@ export default {
   },
   // ponytail: phase 是 K8s API 的字段值，kubectl 的 STATUS 列写的就是
   // Running / Pending / Failed / Succeeded。值班的人同时盯着 kubectl 面板和
-  // Spotlight 面板，术语对不上是真实的认知成本；但全中文又让他在 kubectl
+  // Culprit 面板，术语对不上是真实的认知成本；但全中文又让他在 kubectl
   // 里找不到对应词。所以首次出现的地方并列一次，之后一律用中文。
   phase: {
     Running: '运行中 Running',
@@ -546,7 +546,7 @@ export default {
     fieldApiKey: 'API 密钥',
     fieldBaseUrl: 'Base URL（可选）',
     formSetDefault: '设为默认 provider',
-    askTitle: '问 Spotlight',
+    askTitle: '问 Culprit',
     // 数据流向告知。模型部署位置没有硬约束（内网自托管或外部 SaaS 都可能），
     // 所以这三句必须按当前配置选，不能写死。
     subject: 'AI 模型配置',
@@ -609,7 +609,7 @@ export default {
     close: '关闭',
   },
   settings: {
-    subtitle: '配置 Spotlight 集群驾驶舱',
+    subtitle: '配置 Culprit 集群驾驶舱',
     aiDesc: '配置 OpenAI / Anthropic / 自定义端点，用于日志智能分析',
     configHeading: '配置',
     contextHeading: '当前集群上下文',
@@ -646,12 +646,12 @@ export default {
     skipToContent: '跳到主内容',
     skipToNav: '跳到导航',
     openMenu: '打开菜单',
-    home: 'Spotlight 首页',
+    home: 'Culprit 首页',
     drawerTitle: '导航菜单',
     // 徽标数的是最近 5 分钟的告警，不说窗口的话，「2」读起来像总数。
     warningBadgeHint: '最近 5 分钟的告警（{count} 条）',
     // 按钮用动作名，面板标题用产品名 —— 同名的话读屏用户会听到两个
-    // 「问 Spotlight」，分不清是按钮还是刚打开的面板。
+    // 「问 Culprit」，分不清是按钮还是刚打开的面板。
     askAi: '问 AI',
     // 抽屉里的命令面板入口。⌘K 是键盘和弦，触屏上没有它 —— 而资源搜索
     // （搜 Pod 名直接跳详情）是这个产品最快的导航路径，不能在手机上结构性

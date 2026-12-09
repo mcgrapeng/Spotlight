@@ -51,7 +51,7 @@ document.documentElement.classList.add('app-booted')
 // 一次重载的记录。它必须活得比一次页面会话长（否则刷新后又是第一次）、
 // 又不能长到跨会话（否则用户下次真遇到发版时不会自动重试）—— sessionStorage
 // 正好是这个跨度。
-const RETRY_KEY = 'spotlight:preload-retried'
+const RETRY_KEY = 'culprit:preload-retried'
 
 // 路由懒加载失败：发版之后旧 index.html 指向的 chunk hash 已经不存在了，
 // 浏览器把这次 import 拒掉，而 vue-router 会把这个失败当成一次导航失败
@@ -62,7 +62,7 @@ const RETRY_KEY = 'spotlight:preload-retried'
 // 控制台，不该被一个重载按钮糊过去。
 window.addEventListener('vite:preloadError', (event) => {
   // eslint-disable-next-line no-console
-  console.error('[spotlight] 资源加载失败', event)
+  console.error('[culprit] 资源加载失败', event)
   // 一次重载（而不是无限重载）：刷完还是坏的，说明不是陈旧 hash 的问题，
   // 再刷也是白刷。
   if (readItem('session', RETRY_KEY)) return

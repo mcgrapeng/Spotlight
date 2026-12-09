@@ -12,9 +12,9 @@
  *
  * It needs credentials, so it skips unless they are in the environment:
  *
- *   SPOTLIGHT_TELEPORT_USER=...        Teleport user
- *   SPOTLIGHT_TELEPORT_PASSWORD=...    Teleport password
- *   SPOTLIGHT_TELEPORT_OTP_SECRET=...  base32 TOTP secret (for the MFA code)
+ *   CULPRIT_TELEPORT_USER=...        Teleport user
+ *   CULPRIT_TELEPORT_PASSWORD=...    Teleport password
+ *   CULPRIT_TELEPORT_OTP_SECRET=...  base32 TOTP secret (for the MFA code)
  *
  * Run it against a live dev stack:
  *   node_modules/.bin/playwright test --config=playwright.dev.config.ts e2e/auth-live.spec.ts
@@ -22,9 +22,9 @@
 import { test, expect } from '@playwright/test'
 import { createHmac } from 'node:crypto'
 
-const USER = process.env.SPOTLIGHT_TELEPORT_USER
-const PASSWORD = process.env.SPOTLIGHT_TELEPORT_PASSWORD
-const OTP_SECRET = process.env.SPOTLIGHT_TELEPORT_OTP_SECRET
+const USER = process.env.CULPRIT_TELEPORT_USER
+const PASSWORD = process.env.CULPRIT_TELEPORT_PASSWORD
+const OTP_SECRET = process.env.CULPRIT_TELEPORT_OTP_SECRET
 
 /** base32 → bytes (RFC 4648, no padding). */
 function base32Decode(input: string): Buffer {
@@ -63,7 +63,7 @@ function totp(secret: string, at = Date.now()): string {
 test('login → pick a cluster → the dashboard reads real data', async ({ page }) => {
   test.skip(
     !USER || !PASSWORD || !OTP_SECRET,
-    'set SPOTLIGHT_TELEPORT_USER / _PASSWORD / _OTP_SECRET to run the live auth flow',
+    'set CULPRIT_TELEPORT_USER / _PASSWORD / _OTP_SECRET to run the live auth flow',
   )
 
   const errors: string[] = []

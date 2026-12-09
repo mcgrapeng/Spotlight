@@ -45,7 +45,7 @@ router.beforeEach(async (to) => {
 const i18n = getI18n()
 const t = (key: string) => i18n.global.t(key)
 const applyTitle = (key: string | undefined) => {
-  document.title = `${key ? t(key) : ''} · Spotlight`
+  document.title = `${key ? t(key) : ''} · Culprit`
   document.documentElement.lang = String(i18n.global.locale.value)
 }
 

@@ -171,7 +171,7 @@ watch(
 )
 
 useKeyboardShortcuts(() => [
-  // ⌘J: 问 Spotlight。AI 不是一个要你「先找到再打开」的页面，
+  // ⌘J: 问 Culprit。AI 不是一个要你「先找到再打开」的页面，
   // 它是随时能叫出来的一个面板 —— 凌晨三点你在任何页面上都能问。
   { combo: 'mod+j', handler: () => ai.openAsk() },
   { combo: 'g d', handler: () => router.push({ name: 'dashboard' }) },

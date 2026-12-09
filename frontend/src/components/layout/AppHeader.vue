@@ -119,7 +119,7 @@ onUnmounted(() => {
           撑成两行、占掉 ~120px 宽，而它说的事情每一页的 h1 都在说。字标本身
           留着 —— 侧栏折成轨之后，这是全站唯一写着产品名的地方。
         -->
-        <span class="hidden sm:inline text-sm font-semibold tracking-tight text-foreground">Spotlight</span>
+        <span class="hidden sm:inline text-sm font-semibold tracking-tight text-foreground">Culprit</span>
       </router-link>
 
       <!--

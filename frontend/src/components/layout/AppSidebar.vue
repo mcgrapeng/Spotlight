@@ -35,7 +35,7 @@ const eventBadge = ref<number>(0)
 let badgeTimer: ReturnType<typeof setInterval> | null = null
 
 /**
- * 问 Spotlight —— 一个动作，不是一个页面。
+ * 问 Culprit —— 一个动作，不是一个页面。
  *
  * 之前这个面板只有两个入口：⌘J 和 ⌘K 面板里的一行。两个都是键盘和弦：
  * 新用户看不到，手机上没有和弦键，于是这个产品最能吹的那件事在手机上
@@ -182,7 +182,7 @@ const isActive = (path: string) =>
   <nav class="flex flex-col h-full py-3" :aria-label="t('nav.main')">
     <div class="flex-1 flex flex-col gap-1 px-1.5" :class="!props.collapsed && 'gap-0.5'">
       <!--
-        问 Spotlight：单独一行，放在导航项之前。
+        问 Culprit：单独一行，放在导航项之前。
 
         它不是导航目的地（点了不会换路由，是打开一个覆盖面板），所以
         样式刻意和导航项区分开：带边框、底色更实。混在导航项里会被

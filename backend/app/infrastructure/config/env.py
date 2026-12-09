@@ -2,7 +2,7 @@
 
 The server is usually started from a shell that already holds a Teleport
 session, and `tsh login` exports identity variables into that shell. Those
-variables describe the HOST's identity, not the session Spotlight is about to
+variables describe the HOST's identity, not the session Culprit is about to
 create — but every child process inherits them, including the Kubernetes
 SDK's exec credential plugin, which runs `tsh kube credentials` on behalf of
 each request.

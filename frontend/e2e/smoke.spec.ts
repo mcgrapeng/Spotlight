@@ -18,7 +18,7 @@ import { installApiMocks } from './_fixtures'
  * Per-page expected title regex. Matches the first `.page-title` or `h1`.
  * - Dashboard renders `cluster.activeCluster` (defaults to '总览' when empty).
  * - Page titles are Chinese since round 3 (Pod / 节点 / 事件).
- * - LoginView uses a plain `<h1>` (no PageHeader) — title text is "Spotlight".
+ * - LoginView uses a plain `<h1>` (no PageHeader) — title text is "Culprit".
  */
 const pages = [
   { path: '/', name: '总览', expectTitle: /demo-cluster|总览/ },
@@ -29,7 +29,7 @@ const pages = [
   { path: '/favorites', name: '收藏夹', expectTitle: /^收藏夹$/ },
   { path: '/ai', name: 'AI 模型', expectTitle: /^AI 模型$/ },
   { path: '/settings', name: '设置', expectTitle: /^设置$/ },
-  { path: '/login', name: '登录', expectTitle: /^Spotlight$/ },
+  { path: '/login', name: '登录', expectTitle: /^Culprit$/ },
 ] as const
 
 for (const p of pages) {

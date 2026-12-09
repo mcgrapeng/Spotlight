@@ -77,7 +77,7 @@ class AppUserRow(Base):
     """A username plus the roles granted to it.
 
     No credential lives here — authentication is the auth plugin's job. This
-    row only records what the identity may do inside Spotlight.
+    row only records what the identity may do inside Culprit.
     """
 
     __tablename__ = "app_users"

@@ -61,7 +61,7 @@ const fatal = ref<{ message: string; path: string } | null>(null)
 
 onErrorCaptured((err, _instance, info) => {
   // eslint-disable-next-line no-console
-  console.error('[spotlight] 未捕获的渲染错误', err, info)
+  console.error('[culprit] 未捕获的渲染错误', err, info)
   const message = err instanceof Error ? err.message : String(err)
   fatal.value = { message: message.split('\n')[0] ?? message, path: route.fullPath }
   // 返回 false：不再往上冒。冒上去 Vue 会在 warn 里说「error was captured」，
@@ -100,7 +100,7 @@ function reload() {
  */
 function onUnhandledRejection(e: PromiseRejectionEvent): void {
   // eslint-disable-next-line no-console
-  console.error('[spotlight] 未处理的 Promise 拒绝', e.reason)
+  console.error('[culprit] 未处理的 Promise 拒绝', e.reason)
   toast.error(t('fatal.unhandled'))
 }
 

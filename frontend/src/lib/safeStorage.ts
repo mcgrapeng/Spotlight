@@ -20,7 +20,7 @@ function resolve(kind: StorageKind): Storage | null {
   try {
     const s = kind === 'local' ? localStorage : sessionStorage
     // 摸一下 getItem：某些环境在属性访问阶段就抛（而不只是调用时）。
-    s.getItem('__spotlight_probe__')
+    s.getItem('__culprit_probe__')
     return s
   } catch {
     return null
@@ -114,3 +114,27 @@ export function keysWithPrefix(kind: StorageKind, prefix: string): string[] {
   }
   return out
 }
+
+/**
+ * 项目改名（Spotlight → Culprit）的一次性迁移：把老键名搬到新键名，
+ * 这样老用户的偏好（表格密度、主题、语言、阅读位置……）不因为一次
+ * 改名而归零。幂等：搬完删掉老键，下次启动没有老键可搬；若新键已存在
+ * （用户已经用新版本写过），以新键为准，不覆盖。
+ */
+export function migrateLegacyStorageKeys(): void {
+  for (const kind of ['local', 'session'] as const) {
+    for (const oldKey of keysWithPrefix(kind, 'spotlight')) {
+      const newKey = oldKey.replace('spotlight', 'culprit')
+      if (readItem(kind, newKey) === null) {
+        const value = readItem(kind, oldKey)
+        if (value !== null) writeItem(kind, newKey, value)
+      }
+      removeItem(kind, oldKey)
+    }
+  }
+}
+
+// 迁移必须发生在任何模块作用域读取（i18n 的 `resolveInitialLocale()`、
+// useTheme 的 `readStored()`）之前 —— 那些读取在 import 阶段就执行，而
+// 所有读取方都 import 本模块，所以挂在这里的加载阶段能保证先后顺序。
+migrateLegacyStorageKeys()

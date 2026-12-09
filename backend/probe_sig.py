@@ -1,6 +1,6 @@
 import sys
 
-sys.path.insert(0, "/Users/zhangpeng/workspace/liaohe/Spotlight/backend")
+sys.path.insert(0, "/Users/zhangpeng/workspace/liaohe/Culprit/backend")
 
 from app.domain.services.log_format import parse_log_line
 

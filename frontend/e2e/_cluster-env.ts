@@ -81,16 +81,16 @@ export const BACKEND_DIR = resolve(HERE, '..', '..', 'backend')
  * Interpreter used to start the backend for `cluster-switch.spec.ts`.
  *
  * Defaults to the project's own venv, which is what a developer has. CI has
- * no such path, so `SPOTLIGHT_BACKEND_PY` overrides it — otherwise the spec
+ * no such path, so `CULPRIT_BACKEND_PY` overrides it — otherwise the spec
  * would only run on machines set up the developer's way.
  */
-export const BACKEND_PY = process.env.SPOTLIGHT_BACKEND_PY
+export const BACKEND_PY = process.env.CULPRIT_BACKEND_PY
   || resolve(BACKEND_DIR, '.venv', 'bin', 'python')
 
 /**
  * Whether the backend interpreter can actually be launched.
  *
- * `SPOTLIGHT_BACKEND_PY` is frequently a bare command name — CI passes
+ * `CULPRIT_BACKEND_PY` is frequently a bare command name — CI passes
  * `python` and relies on PATH. Asking the filesystem about a relative path
  * like that finds nothing, and because `playwright.config.ts` treats a miss as
  * fatal under CI, the whole run dies at config-load time with a message that

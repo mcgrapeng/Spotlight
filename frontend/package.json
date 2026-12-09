@@ -1,12 +1,12 @@
 {
-  "name": "spotlight",
+  "name": "culprit",
   "version": "2.4.0",
-  "description": "Spotlight — A Kubernetes dashboard that thinks with you.",
+  "description": "Culprit — A Kubernetes dashboard that names the culprit.",
   "private": true,
   "type": "module",
-  "author": "Spotlight contributors",
+  "author": "Culprit contributors",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/mcgrapeng/Spotlight",
+  "homepage": "https://github.com/mcgrapeng/Culprit",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",

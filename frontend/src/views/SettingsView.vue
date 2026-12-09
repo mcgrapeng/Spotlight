@@ -33,7 +33,7 @@ const settingsItems = computed(() => [
 ])
 
 const aboutItems = computed(() => [
-  { label: t('settings.aboutApp'), value: `Spotlight · ${t('nav.tagline')}` },
+  { label: t('settings.aboutApp'), value: `Culprit · ${t('nav.tagline')}` },
   { label: t('settings.aboutStorage'), value: t('settings.aboutStorageValue') },
 ])
 

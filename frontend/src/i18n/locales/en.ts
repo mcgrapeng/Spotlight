@@ -6,7 +6,7 @@ export default {
     openHint: 'This deployment runs without login — no credentials needed.',
     openEnter: 'Enter',
     clustersUnavailable: 'Could not list the clusters available to you.',
-    clustersUnavailableHint: 'Connecting now would show the server\'s own cluster, not yours, so Spotlight stopped here. This is usually temporary — try again, or sign out and back in.',
+    clustersUnavailableHint: 'Connecting now would show the server\'s own cluster, not yours, so Culprit stopped here. This is usually temporary — try again, or sign out and back in.',
     retryClusters: 'Try again',
     optional: '(optional)',
     otpPlaceholder: 'e.g. 123456',
@@ -536,7 +536,7 @@ export default {
     fieldApiKey: 'API key',
     fieldBaseUrl: 'Base URL (optional)',
     formSetDefault: 'Set as the default provider',
-    askTitle: 'Ask Spotlight',
+    askTitle: 'Ask Culprit',
     // Where the content goes. There is no hard constraint on where the
     // model runs (self-hosted in-cluster or an external API), so these
     // three are chosen by the current configuration.
@@ -601,7 +601,7 @@ export default {
     close: 'Close',
   },
   settings: {
-    subtitle: 'Configure the Spotlight cluster cockpit',
+    subtitle: 'Configure the Culprit cluster cockpit',
     aiDesc: 'Set up OpenAI / Anthropic / custom endpoints for AI log analysis',
     configHeading: 'Configuration',
     contextHeading: 'Current cluster context',
@@ -633,13 +633,13 @@ export default {
     skipToContent: 'Skip to main content',
     skipToNav: 'Skip to navigation',
     openMenu: 'Open menu',
-    home: 'Spotlight home',
+    home: 'Culprit home',
     drawerTitle: 'Navigation menu',
     // The badge counts the last 5 minutes. Without the window, "2" reads
     // like a total.
     warningBadgeHint: 'Warnings in the last 5 minutes ({count})',
     // The button names the action; the panel keeps the product name.
-    // Same string for both → a screen reader hears "Ask Spotlight" twice
+    // Same string for both → a screen reader hears "Ask Culprit" twice
     // and cannot tell the button from the panel it just opened.
     askAi: 'Ask AI',
     // The drawer's command-palette entry. ⌘K is a keyboard chord and does

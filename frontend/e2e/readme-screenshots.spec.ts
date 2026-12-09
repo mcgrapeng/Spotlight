@@ -63,7 +63,7 @@ async function open(url: string, scheme: 'dark' | 'light') {
   })
   const page = await ctx.newPage()
   await installApiMocks(page)
-  await page.addInitScript((t) => { localStorage.setItem('spotlight.theme-mode', t) }, scheme)
+  await page.addInitScript((t) => { localStorage.setItem('culprit.theme-mode', t) }, scheme)
   await page.goto(BASE + url, { waitUntil: 'networkidle', timeout: 45_000 })
   await page.waitForTimeout(1500)
   return { ctx, page }

@@ -58,7 +58,7 @@ def test_the_dev_session_is_not_reachable_through_a_cookie(tmp_path, monkeypatch
 
     The dev session carries no kubeconfig, so the K8s adapter falls back to
     the HOST kubeconfig for it. A cookie that named it would hand the host's
-    cluster to anyone who typed "spotlight_session=dev" — the token value is
+    cluster to anyone who typed "culprit_session=dev" — the token value is
     not a proof of provenance.
     """
     monkeypatch.setattr(sess, "SESSIONS_ROOT", tmp_path / "sessions")

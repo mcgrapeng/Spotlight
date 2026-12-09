@@ -1,4 +1,4 @@
-# Contributing to Spotlight
+# Contributing to Culprit
 
 Thank you for taking a look. Any size of contribution is welcome: a bug report,
 a doc fix, a test that covers something uncovered, a provider adapter, a feature.
@@ -12,7 +12,7 @@ read the code.
 You need a Python (CI tests 3.13 and 3.14), Node 22 and pnpm 9.
 
 ```bash
-git clone https://github.com/mcgrapeng/Spotlight.git && cd Spotlight
+git clone https://github.com/mcgrapeng/Culprit.git && cd Culprit
 
 cd backend
 python -m venv .venv && source .venv/bin/activate
@@ -51,7 +51,7 @@ Every push runs three jobs. Get these green locally before you open anything:
 `vitest run --coverage`, so run that one.
 
 E2E needs a backend interpreter. It looks for `../backend/.venv`, and CI points
-it elsewhere with `SPOTLIGHT_BACKEND_PY`. Without one, CI fails at startup and
+it elsewhere with `CULPRIT_BACKEND_PY`. Without one, CI fails at startup and
 locally the two live-backend specs fail rather than silently passing. The
 mocked specs alone are not enough to call a run green.
 

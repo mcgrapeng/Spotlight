@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="Spotlight — 给已经会 kubectl 的开发者的 K8s 仪表盘，它会思考。" width="100%" />
+<img src="assets/banner.svg" alt="Culprit —— 指名道姓，告诉你为什么的 K8s 仪表盘。" width="100%" />
 
 <p>
   <a href="#快速开始"><img src="https://img.shields.io/badge/%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=5996F7" alt="快速开始" /></a>
-  <a href="https://github.com/mcgrapeng/Spotlight/issues"><img src="https://img.shields.io/badge/Issues-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=151A22" alt="Issues" /></a>
+  <a href="https://github.com/mcgrapeng/Culprit/issues"><img src="https://img.shields.io/badge/Issues-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=151A22" alt="Issues" /></a>
   <a href="./README.md"><img src="https://img.shields.io/badge/English-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=151A22" alt="English" /></a>
 </p>
 
@@ -25,11 +25,11 @@
 
 `kubectl` 告诉你**正在发生什么**。
 Kubernetes Dashboard 告诉你它**在哪里**。
-Spotlight 告诉你***为什么***。
+Culprit 指认***是谁***——并告诉你**为什么**。
 
 > 那个 Pod 在崩溃重启，`kubectl logs` 显示 21,320 次重启，而 Dashboard 却在
 > 兴高采烈地报告它 `Running`。两个都没说为什么 —— 那行 `OOMKilled` 埋在 200
-> 行日志的第 88 行。这个缺口，*只有仪表盘、没有诊断*，就是 Spotlight 要补的。
+> 行日志的第 88 行。这个缺口，*只有仪表盘、没有诊断*，就是 Culprit 要补的。
 
 它跑在你的笔记本上，直接读你的 kubeconfig —— 集群内不装任何组件，本机也不用装桌面客户端。自托管：没有 SaaS、没有遥测、不需要账号。你的集群、你的数据、你的模型。
 
@@ -43,7 +43,7 @@ Spotlight 告诉你***为什么***。
 
 **总览页**只回答一个问题 —— 先看谁 —— 而不是把所有东西一次性列出来。
 
-<img src="assets/screenshots/dashboard-dark.jpeg" alt="Spotlight 的总览页：一块分诊板，直接点名重启最多的三个 Pod、告警数量和 Pod 阶段分布，一屏看完。" width="100%" />
+<img src="assets/screenshots/dashboard-dark.jpeg" alt="Culprit 的总览页：一块分诊板，直接点名重启最多的三个 Pod、告警数量和 Pod 阶段分布，一屏看完。" width="100%" />
 
 kubeconfig 里的每个 context 都能实时切换，不用重启，不用重新构建。
 
@@ -74,7 +74,7 @@ Kubernetes 自己的字段会撒谎。容器处于 `CrashLoopBackOff` 时，`pha
 `Running`。所以一个照着字段打印的仪表盘，会在你最需要它的那个场景里打印出
 错误答案。
 
-Spotlight 从容器状态、事件和重启次数里算出一个**判定**，并且处处显示这个
+Culprit 从容器状态、事件和重启次数里算出一个**判定**，并且处处显示这个
 判定，而不是字段。数据说没事，它就说没事；你没权限读，它说「你读不到这个」，
 而不是「这个集群没有节点」—— 后者是关于集群的一句假话。
 
@@ -114,7 +114,7 @@ Spotlight 从容器状态、事件和重启次数里算出一个**判定**，并
 两个进程：FastAPI 后端和 Vue 开发服务器。
 
 ```bash
-git clone https://github.com/mcgrapeng/Spotlight.git && cd Spotlight
+git clone https://github.com/mcgrapeng/Culprit.git && cd Culprit
 ```
 
 ```bash
@@ -242,7 +242,7 @@ UI 动作，不重启、不重建。API key 落库前加密；主密钥来自 `S
 
 ## 横向对比
 
-| | `kubectl` | Dashboard | Lens | k9s | **Spotlight** |
+| | `kubectl` | Dashboard | Lens | k9s | **Culprit** |
 |---|:---:|:---:|:---:|:---:|:---:|
 | 多集群实时切换 | 靠 `kubectx` | 手动 | 支持 | 支持 | **支持** |
 | Pod 实时日志流 | `-f` | 支持 | 支持 | 支持 | **支持，自动去重** |
@@ -255,13 +255,13 @@ UI 动作，不重启、不重建。API key 落库前加密；主密钥来自 `S
 | 跑在哪里 | 终端 | 集群里 | 桌面应用 | 终端 | **你的笔记本，浏览器 UI** |
 | 自托管，无需账号 | 支持 | 支持 | 支持 | 支持 | **支持** |
 
-Spotlight 不是用来替代 `kubectl` 的 —— 它叠加在其上，并给出诊断。k9s 是终端里
-最快的那个，Lens 是一个完整的 IDE，Spotlight 是中间那一档：带诊断的 Web 仪表盘。
+Culprit 不是用来替代 `kubectl` 的 —— 它叠加在其上，并给出诊断。k9s 是终端里
+最快的那个，Lens 是一个完整的 IDE，Culprit 是中间那一档：带诊断的 Web 仪表盘。
 
 部署形态这一行，决定了你能把它指向哪里。官方 Dashboard 要部署进每个想看的集群
 —— 对别人管理的集群来说，看第一行日志之前先要走一个变更申请；KubeSphere 每个
 集群装一次，Rancher 要起一台管理服务器并向每个纳管集群塞一个 agent。Lens 和 k9s
-同样不在集群里留东西，但一个是桌面应用，一个是终端。Spotlight 是第三种形态：
+同样不在集群里留东西，但一个是桌面应用，一个是终端。Culprit 是第三种形态：
 跑在你笔记本上的浏览器 UI，读的就是 `kubectl` 用的那份 kubeconfig —— 集群内零
 安装，本机除这个仓库外零安装。
 
@@ -331,7 +331,7 @@ shadcn-vue · Pinia · axios。测试：pytest · Vitest · Playwright · axe-co
 | 按键 | 作用 |
 |---|---|
 | `⌘K` / `Ctrl+K` | 命令面板 —— 页面、Pod、动作 |
-| `⌘J` / `Ctrl+J` | 在任何页面叫出 Spotlight 提问 |
+| `⌘J` / `Ctrl+J` | 在任何页面叫出 Culprit 提问 |
 | `g d` `g p` `g n` `g e` `g f` | 总览 · Pods · 节点 · 事件 · 收藏夹 |
 | `?` | 快捷键面板 |
 | `f` `/` | 聚焦日志搜索 |
@@ -375,7 +375,7 @@ HTTP 服务器、真的调 Kubernetes SDK 的测试 —— 完全离线运行。
 <details>
 <summary><b>它会存我的集群凭据吗？</b></summary>
 
-不会。Spotlight 只在运行时读取 `KUBECONFIG`，从不持久化集群凭据。用 credentials
+不会。Culprit 只在运行时读取 `KUBECONFIG`，从不持久化集群凭据。用 credentials
 插件时，你的 kubeconfig 落在按会话隔离的 `0700` 目录里，登出或进程清理孤儿时
 整个删掉。`API_TOKEN` 放在 `backend/.env`（已在 gitignore 中）。
 
@@ -385,7 +385,7 @@ HTTP 服务器、真的调 Kubernetes SDK 的测试 —— 完全离线运行。
 <summary><b>它会写我的集群吗？</b></summary>
 
 从不。后端没有任何一条代码路径调用会改动集群的 Kubernetes API。收藏夹写的是
-Spotlight 自己的库。
+Culprit 自己的库。
 
 </details>
 
@@ -401,7 +401,7 @@ Spotlight 自己的库。
 <summary><b>为什么界面上的 K8s 术语不翻译？</b></summary>
 
 因为你要能把 `CrashLoopBackOff` 复制出来，粘到搜索框或 `kubectl` 命令里。
-Spotlight 自己的判断（「需要人看一眼」「坏了」）是中文的，Kubernetes 的词汇不是。
+Culprit 自己的判断（「需要人看一眼」「坏了」）是中文的，Kubernetes 的词汇不是。
 界面跟随浏览器语言（中文或英文），并就地解释其中 40 个术语。
 
 </details>
@@ -422,7 +422,7 @@ Spotlight 自己的判断（「需要人看一眼」「坏了」）是中文的�
 <summary>仓库结构</summary>
 
 ```text
-Spotlight/
+Culprit/
 ├── backend/                   FastAPI · 六边形架构
 │   ├── app/
 │   │   ├── application/       用例 + port
@@ -455,11 +455,11 @@ Spotlight/
 
 <div align="center">
 
-<a href="https://star-history.com/#mcgrapeng/Spotlight&Date">
+<a href="https://star-history.com/#mcgrapeng/Culprit&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Spotlight&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Spotlight&type=Date" />
-    <img alt="mcgrapeng/Spotlight 的星标增长" src="https://api.star-history.com/svg?repos=mcgrapeng/Spotlight&type=Date" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Culprit&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Culprit&type=Date" />
+    <img alt="mcgrapeng/Culprit 的星标增长" src="https://api.star-history.com/svg?repos=mcgrapeng/Culprit&type=Date" width="100%" />
   </picture>
 </a>
 
@@ -469,12 +469,12 @@ Spotlight/
 
 <div align="center">
 
-[Apache License 2.0](./LICENSE) © Spotlight contributors
+[Apache License 2.0](./LICENSE) © Culprit contributors
 
 <br/>
 
-[Issues](https://github.com/mcgrapeng/Spotlight/issues) ·
-[Releases](https://github.com/mcgrapeng/Spotlight/releases) ·
+[Issues](https://github.com/mcgrapeng/Culprit/issues) ·
+[Releases](https://github.com/mcgrapeng/Culprit/releases) ·
 [English](./README.md)
 
 </div>

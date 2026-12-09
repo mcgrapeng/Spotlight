@@ -102,7 +102,7 @@ test('navigate to Pods → Pod detail → log history loads', async ({ page }) =
     await page.keyboard.press('Meta+j')
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
-    await expect(page.getByText('问 Spotlight')).toBeVisible()
+    await expect(page.getByText('问 Culprit')).toBeVisible()
 
     // The context is a live snapshot of the cluster, not a static blurb.
     // It is shown as a sentence first — the raw snapshot is addressed to the

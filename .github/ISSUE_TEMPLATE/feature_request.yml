@@ -12,7 +12,7 @@ body:
 
         - **The README has a roadmap.** If your idea is already on it, a comment
           on an existing issue carries more weight than a new one.
-        - **Spotlight is read-only by design.** Restart, scale, delete and other
+        - **Culprit is read-only by design.** Restart, scale, delete and other
           writes to cluster resources are a deliberate product boundary, not a
           gap in the backlog — see `PRODUCT.md`. A request to add one is
           really a request to change what the product is, and it deserves its
@@ -78,5 +78,5 @@ body:
     attributes:
       label: Product boundaries
       options:
-        - label: "This does not require Spotlight to write to the cluster. If it does, I understand that is a discussion about the product's design first."
+        - label: "This does not require Culprit to write to the cluster. If it does, I understand that is a discussion about the product's design first."
         - label: "I have checked the roadmap in the README."

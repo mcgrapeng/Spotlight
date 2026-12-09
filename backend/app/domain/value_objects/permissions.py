@@ -6,9 +6,9 @@ single place that says which codes exist; anything outside it is rejected at
 the use-case boundary (a typo in a role definition must not become a
 permission that silently grants nothing).
 
-The catalog is deliberately about *Spotlight's own* capabilities, not the
+The catalog is deliberately about *Culprit's own* capabilities, not the
 K8s RBAC of the cluster behind it: those two are unrelated. A cluster role
-decides what a user can see in Kubernetes; a Spotlight permission decides
+decides what a user can see in Kubernetes; a Culprit permission decides
 which parts of the console they may use at all.
 """
 from __future__ import annotations

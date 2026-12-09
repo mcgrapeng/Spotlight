@@ -74,7 +74,7 @@ const provider = ref<{ id: number; name: string; provider: string; model: string
 /**
  * 内容发去了哪里。
  *
- * Spotlight 把日志片段（analyze）或集群快照（ask）发给使用者自己配置的
+ * Culprit 把日志片段（analyze）或集群快照（ask）发给使用者自己配置的
  * 模型。模型可能跑在集群内（Ollama / vLLM），也可能是外部 SaaS。
  * 产品不对部署位置设硬约束，所以这句话必须**按当前配置**说 —— 写死
  * 「第三方」在自托管场景下是假的，写死「都在内网」在 SaaS 场景下危险。

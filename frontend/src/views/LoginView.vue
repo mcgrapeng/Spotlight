@@ -166,7 +166,7 @@ async function onRetryClusters() {
           >
             <LogoMark :size="36" />
           </div>
-          <h1 class="text-2xl font-bold tracking-tight">Spotlight</h1>
+          <h1 class="text-2xl font-bold tracking-tight">Culprit</h1>
           <p class="text-sm text-muted-foreground mt-1">{{ t('nav.tagline') }}</p>
           <p
             v-if="auth.status?.session?.username"

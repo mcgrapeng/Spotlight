@@ -1,6 +1,6 @@
-# Spotlight · Backend
+# Culprit · Backend
 
-FastAPI service that powers Spotlight's UI.
+FastAPI service that powers Culprit's UI.
 Hexagonal architecture — `application/` (use cases) on top of `domain/` (pure),
 with adapters in `infrastructure/` and `interface/`.
 
@@ -37,10 +37,10 @@ They need no cluster and no network beyond `127.0.0.1`.
 
 ## Permissions
 
-Spotlight gates its own features with a small RBAC model: a **permission** is
+Culprit gates its own features with a small RBAC model: a **permission** is
 a code (`pods.read`, `pods.logs`, `ai.use`, `users.manage`, …), a
 **role** is a named set of codes, and a **user** is an auth-plugin username
-plus the roles granted to it. The codes are about *Spotlight*, not about the
+plus the roles granted to it. The codes are about *Culprit*, not about the
 cluster behind it — the K8s side is already limited by each session's own
 kubeconfig credentials.
 
@@ -108,5 +108,5 @@ app/
 > add a new auth provider, LLM, or log source — implement the matching adapter
 > and register it.
 
-> **Read-only rule:** no code path calls a mutating Kubernetes API. Spotlight
+> **Read-only rule:** no code path calls a mutating Kubernetes API. Culprit
 > never writes to your cluster; the only thing it writes is its own database.

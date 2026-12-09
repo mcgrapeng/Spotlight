@@ -137,11 +137,11 @@ describe('AIPanel — 发出去的日志行数由读者选', () => {
     await openWithLines()
     sizeButton(500).click()
     await flushPromises()
-    expect(localStorage.getItem('spotlight:ai-excerpt-lines')).toBe('500')
+    expect(localStorage.getItem('culprit:ai-excerpt-lines')).toBe('500')
   })
 
   it('存的档位不合法时退回 200', async () => {
-    localStorage.setItem('spotlight:ai-excerpt-lines', '99999')
+    localStorage.setItem('culprit:ai-excerpt-lines', '99999')
     await openWithLines()
     analyzeButton().click()
     await flushPromises()

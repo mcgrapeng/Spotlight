@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="Spotlight — A Kubernetes dashboard that thinks with you." width="100%" />
+<img src="assets/banner.svg" alt="Culprit — A Kubernetes dashboard that names the culprit." width="100%" />
 
 <p>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Quick_start-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=5996F7" alt="Quick start" /></a>
-  <a href="https://github.com/mcgrapeng/Spotlight/issues"><img src="https://img.shields.io/badge/Issues-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=151A22" alt="Issues" /></a>
+  <a href="https://github.com/mcgrapeng/Culprit/issues"><img src="https://img.shields.io/badge/Issues-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=151A22" alt="Issues" /></a>
   <a href="./README.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-0B0E13?style=for-the-badge&logoColor=white&labelColor=0B0E13&color=151A22" alt="简体中文" /></a>
 </p>
 
@@ -25,12 +25,12 @@
 
 `kubectl` tells you **what** is happening.
 Kubernetes Dashboard tells you **where** it is.
-Spotlight tells you ***why***.
+Culprit names ***who*** — and tells you *why*.
 
 > A pod was crash-looping. `kubectl logs` showed 21,320 restarts. The Dashboard
 > cheerfully reported it as `Running`. Neither said why — the `OOMKilled` line
 > was buried at position 88 of a 200-line dump. That gap, *dashboard without
-> diagnosis*, is what Spotlight closes.
+> diagnosis*, is what Culprit closes.
 
 It runs on your laptop, against your kubeconfig — nothing deployed into the
 cluster, no desktop client to install. Self-hosted: no SaaS, no telemetry, no
@@ -48,7 +48,7 @@ citation badge (L3 · L4 · L5) that jumps the log panel to that line.</sub>
 **The Overview page** answers one question — what to look at first — instead of
 listing everything at once.
 
-<img src="assets/screenshots/dashboard-dark.jpeg" alt="Spotlight's Overview page: a triage board that names the three pods restarting most, the warning count, and the pod phase distribution — on one screen." width="100%" />
+<img src="assets/screenshots/dashboard-dark.jpeg" alt="Culprit's Overview page: a triage board that names the three pods restarting most, the warning count, and the pod phase distribution — on one screen." width="100%" />
 
 Every context in your kubeconfig, switchable live. No restart, no rebuild.
 
@@ -81,7 +81,7 @@ Kubernetes' own fields lie. `phase` reports `Running` for a pod whose container
 is in `CrashLoopBackOff`. So a dashboard that prints fields is a dashboard that
 prints the wrong answer for the exact case you opened it for.
 
-Spotlight computes a **verdict** from the container states, events and restart
+Culprit computes a **verdict** from the container states, events and restart
 counts, and shows the verdict — not the field — everywhere. When the data says
 nothing is wrong, it says nothing. When you lack permission to read something,
 it says *you cannot read this* rather than *this cluster has no nodes*, because
@@ -124,7 +124,7 @@ at production at 3 a.m.
 Two processes: a FastAPI backend and a Vue dev server.
 
 ```bash
-git clone https://github.com/mcgrapeng/Spotlight.git && cd Spotlight
+git clone https://github.com/mcgrapeng/Culprit.git && cd Culprit
 ```
 
 ```bash
@@ -261,7 +261,7 @@ the wrong line is worse than no citation.
 
 ## How it compares
 
-| | `kubectl` | Dashboard | Lens | k9s | **Spotlight** |
+| | `kubectl` | Dashboard | Lens | k9s | **Culprit** |
 |---|:---:|:---:|:---:|:---:|:---:|
 | Live multi-cluster switch | via `kubectx` | manual | yes | yes | **yes** |
 | Real-time log stream | `-f` | yes | yes | yes | **yes, deduplicated** |
@@ -274,8 +274,8 @@ the wrong line is worse than no citation.
 | Where it runs | your terminal | inside the cluster | desktop app | your terminal | **your laptop, in a browser** |
 | Self-hosted, no account | yes | yes | yes | yes | **yes** |
 
-Spotlight does not replace `kubectl` — it sits on top of it, and hands you the
-diagnosis. k9s is the fastest thing in a terminal; Lens is a full IDE. Spotlight
+Culprit does not replace `kubectl` — it sits on top of it, and hands you the
+diagnosis. k9s is the fastest thing in a terminal; Lens is a full IDE. Culprit
 is the web dashboard with diagnosis in the middle.
 
 The deployment row is the one that decides where you can point it. The official
@@ -283,7 +283,7 @@ Dashboard must be deployed into every cluster it shows — on a cluster someone
 else administers, seeing one log line starts with a change request. KubeSphere
 installs into each cluster; Rancher runs a management server and drops an agent
 into every cluster it manages. Lens and k9s also ask nothing of the cluster, but
-one is a desktop app and the other is a terminal. Spotlight is the third shape:
+one is a desktop app and the other is a terminal. Culprit is the third shape:
 a browser UI on your laptop that reads the same kubeconfig `kubectl` does — no
 install into the cluster, no install on your machine beyond this repo.
 
@@ -353,7 +353,7 @@ CSS · shadcn-vue · Pinia · axios. Tests: pytest · Vitest · Playwright · ax
 | Keys | Does |
 |---|---|
 | `⌘K` / `Ctrl+K` | Command palette — pages, pods, actions |
-| `⌘J` / `Ctrl+J` | Ask Spotlight, from any page |
+| `⌘J` / `Ctrl+J` | Ask Culprit, from any page |
 | `g d` `g p` `g n` `g e` `g f` | Overview · Pods · Nodes · Events · Favorites |
 | `?` | The shortcuts panel |
 | `f` `/` | Focus the log search |
@@ -401,7 +401,7 @@ Saved to SQLite, used on the next call, no restart.
 <details>
 <summary><b>Does it store my cluster credentials?</b></summary>
 
-No. Spotlight reads `KUBECONFIG` at runtime and never persists cluster
+No. Culprit reads `KUBECONFIG` at runtime and never persists cluster
 credentials. With the credentials plugin, your kubeconfig lives in a
 per-session `0700` directory and is deleted on logout or when the process
 reaps orphans. `API_TOKEN` sits in `backend/.env`, which is gitignored.
@@ -412,7 +412,7 @@ reaps orphans. `API_TOKEN` sits in `backend/.env`, which is gitignored.
 <summary><b>Does it write to my cluster?</b></summary>
 
 Never. There is no code path in the backend that calls a mutating Kubernetes
-API. Favourites are written to Spotlight's own database.
+API. Favourites are written to Culprit's own database.
 
 </details>
 
@@ -428,7 +428,7 @@ two processes directly for now; see [Quick start](#quick-start).
 <summary><b>Why does the UI keep Kubernetes terms in English?</b></summary>
 
 Because you need to be able to copy `CrashLoopBackOff` and paste it into a
-search or a `kubectl` command. Spotlight's own judgements — "needs a look",
+search or a `kubectl` command. Culprit's own judgements — "needs a look",
 "broken" — are translated; Kubernetes' vocabulary is not. The interface follows
 your browser language (English or Chinese) and explains 40 of those terms
 inline.
@@ -452,7 +452,7 @@ Per-package guides: [`backend/README.md`](./backend/README.md) ·
 <summary>Project layout</summary>
 
 ```text
-Spotlight/
+Culprit/
 ├── backend/                   FastAPI · hexagonal architecture
 │   ├── app/
 │   │   ├── application/       use cases + ports
@@ -485,11 +485,11 @@ Spotlight/
 
 <div align="center">
 
-<a href="https://star-history.com/#mcgrapeng/Spotlight&Date">
+<a href="https://star-history.com/#mcgrapeng/Culprit&Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Spotlight&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Spotlight&type=Date" />
-    <img alt="Star history for mcgrapeng/Spotlight" src="https://api.star-history.com/svg?repos=mcgrapeng/Spotlight&type=Date" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Culprit&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=mcgrapeng/Culprit&type=Date" />
+    <img alt="Star history for mcgrapeng/Culprit" src="https://api.star-history.com/svg?repos=mcgrapeng/Culprit&type=Date" width="100%" />
   </picture>
 </a>
 
@@ -499,12 +499,12 @@ Spotlight/
 
 <div align="center">
 
-[Apache License 2.0](./LICENSE) © Spotlight contributors
+[Apache License 2.0](./LICENSE) © Culprit contributors
 
 <br/>
 
-[Issues](https://github.com/mcgrapeng/Spotlight/issues) ·
-[Releases](https://github.com/mcgrapeng/Spotlight/releases) ·
+[Issues](https://github.com/mcgrapeng/Culprit/issues) ·
+[Releases](https://github.com/mcgrapeng/Culprit/releases) ·
 [简体中文](./README.zh-CN.md)
 
 </div>

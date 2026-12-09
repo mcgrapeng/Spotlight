@@ -1,4 +1,4 @@
-# Spotlight · Frontend
+# Culprit · Frontend
 
 Vue 3 + Vite + Tailwind CSS + shadcn-vue. The design system is documented in
 [`DESIGN.md`](../DESIGN.md); this file covers working on the code.
@@ -61,7 +61,7 @@ E2E is two kinds of spec, and the difference is the point — see
   mismatch survived from the initial commit.
 - `cluster-switch.spec.ts` and `functional-live.spec.ts` run the **real
   backend** against two fake apiservers. They need a backend interpreter at
-  `../backend/.venv`; CI points at it with `SPOTLIGHT_BACKEND_PY`. A missing
+  `../backend/.venv`; CI points at it with `CULPRIT_BACKEND_PY`. A missing
   interpreter is an error, never a silent skip.
 
 ## Architecture
@@ -101,7 +101,7 @@ structurally impossible rather than "probably fine".
 ## Keyboard
 
 - `⌘K` / `Ctrl+K` — command palette
-- `⌘J` / `Ctrl+J` — ask Spotlight, from any page
+- `⌘J` / `Ctrl+J` — ask Culprit, from any page
 - `g d` / `g p` / `g n` / `g e` / `g f` — Overview · Pods · Nodes · Events · Favorites
 - `?` — the shortcuts panel
 - In the log panel: `f` `/` search · `e` only what needs attention · `p` pause ·

@@ -124,7 +124,7 @@ async def read_history(
         # 服务器故障。之前这里只有 ValueError 一个出口，ApiException 直接
         # 变成 500 —— 前端显示的是 axios 的原始英文
         # "Request failed with status code 500"，读者既不知道是 Pod 没了
-        # 还是 Spotlight 坏了，也拿不到任何可以据此行动的信息。
+        # 还是 Culprit 坏了，也拿不到任何可以据此行动的信息。
         if e.status in (400, 404):
             raise HTTPException(
                 status_code=404, detail="Pod 或容器不存在（可能已经被删除）",

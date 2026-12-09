@@ -97,7 +97,7 @@ test('the sidebar exposes a visible "问 AI" button that opens the AI panel', as
   await ask.click()
   // The panel opens as a dialog with its own heading.
   await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(page.getByRole('dialog').getByRole('heading', { name: '问 Spotlight' })).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('heading', { name: '问 Culprit' })).toBeVisible()
 
   expect(filterCritical(errors)).toHaveLength(0)
 })
@@ -319,7 +319,7 @@ const routes = [
   { path: '/events',       title: /^事件$/ },
   { path: '/favorites',    title: /^收藏夹$/ },
   { path: '/ai',           title: /^AI 模型$/ },
-  { path: '/login',        title: /^Spotlight$/ },
+  { path: '/login',        title: /^Culprit$/ },
 ] as const
 
 for (const r of routes) {
