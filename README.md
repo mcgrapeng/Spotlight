@@ -418,20 +418,11 @@ inline.
 
 Any-size contribution is welcome — bugs, docs, code, provider adapters.
 
-```bash
-cd backend && python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt && pytest -q
-
-cd ../frontend && pnpm install
-pnpm test              # Vitest
-pnpm exec playwright test   # Playwright, needs a backend interpreter
-```
-
-Type checking reads `/openapi.json` from a running backend, so start one first:
-
-```bash
-cd frontend && pnpm types:check
-```
+[`CONTRIBUTING.md`](./CONTRIBUTING.md) is the full guide: setup, the checks CI
+runs, and the rules the code depends on (verdict over fields, read-only, a pure
+`domain/` and `application/`, untrusted text stays untrusted, both locales). For
+anything security related, see [`SECURITY.md`](./SECURITY.md) instead of an
+issue.
 
 Per-package guides: [`backend/README.md`](./backend/README.md) ·
 [`frontend/README.md`](./frontend/README.md) · [`frontend/e2e/README.md`](./frontend/e2e/README.md)

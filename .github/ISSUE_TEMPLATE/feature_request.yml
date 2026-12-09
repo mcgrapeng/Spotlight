@@ -1,0 +1,82 @@
+name: Feature request
+description: Something you wish the console did, or did differently.
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks — the roadmap follows what people actually use, so a concrete
+        problem is worth more than a feature name. Before filing, two things
+        save everyone a round trip:
+
+        - **The README has a roadmap.** If your idea is already on it, a comment
+          on an existing issue carries more weight than a new one.
+        - **Spotlight is read-only by design.** Restart, scale, delete and other
+          writes to cluster resources are a deliberate product boundary, not a
+          gap in the backlog — see `PRODUCT.md`. A request to add one is
+          really a request to change what the product is, and it deserves its
+          own discussion rather than a checkbox here.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve
+      description: |
+        Describe the moment, not the feature. "At 3am I open five tabs to find
+        which pod is restarting" is more useful than "add a search box".
+    validations:
+      required: true
+
+  - type: textarea
+    id: today
+    attributes:
+      label: How you work around it today
+      description: What do you do now, and what is wrong with it?
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you have in mind
+      description: |
+        Optional. If you have a shape in mind, describe it. If not, the problem
+        on its own is enough.
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: What kind of change would this be
+      options:
+        - "A new page or surface"
+        - "Better use of an existing page"
+        - "AI: better answers, more providers, or a new kind of question"
+        - "Reading the cluster: pods, nodes, events, logs"
+        - "Authentication or permissions"
+        - "Performance"
+        - "Accessibility or localisation"
+        - "Documentation"
+        - "Deployment: Helm, a container image, single-binary"
+        - "Something else"
+
+  - type: dropdown
+    id: cluster-size
+    attributes:
+      label: Roughly how big is the cluster this matters for
+      description: |
+        Density decisions in this project are made against real numbers. A
+        feature that matters on 300 pods is a different feature from one that
+        matters on 30.
+      options:
+        - Under 50 pods
+        - 50–200 pods
+        - 200–1000 pods
+        - Over 1000 pods
+        - Not applicable
+
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Product boundaries
+      options:
+        - label: "This does not require Spotlight to write to the cluster. If it does, I understand that is a discussion about the product's design first."
+        - label: "I have checked the roadmap in the README."

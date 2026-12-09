@@ -1,0 +1,19 @@
+# GitHub reads this to decide what the "New issue" screen offers.
+blank_issues_enabled: true
+# Deliberately true: SECURITY.md asks people who cannot use private
+# vulnerability reporting to open a bare issue with a "security" title and no
+# details. Disabling blank issues would close that route.
+
+contact_links:
+  - name: Documentation
+    url: https://github.com/mcgrapeng/Spotlight/blob/master/README.md
+    about: What the console does, how to run it, and what is on the roadmap.
+  - name: How the product is designed
+    url: https://github.com/mcgrapeng/Spotlight/blob/master/PRODUCT.md
+    about: The deliberate boundaries — read-only, verdict over fields, English Kubernetes vocabulary. Read this before asking for a write action.
+  - name: Contributing
+    url: https://github.com/mcgrapeng/Spotlight/blob/master/CONTRIBUTING.md
+    about: Setting up, the checks CI runs, and the rules the code depends on.
+  - name: Report a security vulnerability
+    url: https://github.com/mcgrapeng/Spotlight/blob/master/SECURITY.md
+    about: Not here — use private vulnerability reporting. This link explains how.

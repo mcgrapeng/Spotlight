@@ -395,20 +395,10 @@ Spotlight 自己的判断（「需要人看一眼」「坏了」）是中文的�
 
 任何规模的贡献都欢迎 —— 修 bug、写文档、写代码、加 provider 适配器。
 
-```bash
-cd backend && python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt && pytest -q
-
-cd ../frontend && pnpm install
-pnpm test                   # Vitest
-pnpm exec playwright test   # Playwright，需要后端解释器
-```
-
-类型检查要读运行中后端的 `/openapi.json`，所以先起一个：
-
-```bash
-cd frontend && pnpm types:check
-```
+完整贡献指南见 [`CONTRIBUTING.md`](./CONTRIBUTING.md)：环境、CI 跑哪些检查、
+代码依赖的那些规则（判定优先于字段、只读、`domain/` 与 `application/` 保持纯净、
+不可信文本始终不可信、两种语言同等对待）。安全问题请走
+[`SECURITY.md`](./SECURITY.md)，不要开 issue。
 
 分包开发指南：[`backend/README.md`](./backend/README.md) ·
 [`frontend/README.md`](./frontend/README.md) · [`frontend/e2e/README.md`](./frontend/e2e/README.md)
