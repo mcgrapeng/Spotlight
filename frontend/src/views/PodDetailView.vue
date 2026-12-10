@@ -152,16 +152,22 @@ const logUnread = ref(0)
 const ai = useAiStore()
 
 function openAIAnalyzer() {
+  // 选中了行就分析选中行 —— 「我就想问这几行」是最直接的分析范围。
+  const selection = selectedLogsForAI.value
+  const useSelection = selection.length > 0
+  const source = useSelection ? selection : filteredLogsForAI.value
   ai.openAnalyze({
     namespace: namespace.value,
     name: name.value,
     // 日志数组是最新在前；AI 面板按「最后 N 行」取片段，prompt 也告诉模型
     // most recent last —— 所以这里反转成时间正序。
-    logContent: [...filteredLogsForAI.value].reverse().map((l) => l.content).join('\n'),
+    logContent: [...source].reverse().map((l) => l.content).join('\n'),
     logPermission: logErrorPermission.value,
     // 这些行是怎么筛出来的 —— 不说清，模型会把「只有 error 行」当成
-    // 「日志只有 error」。
-    scope: logScope.value,
+    // 「日志只有 error」。选中行本身就是范围。
+    scope: [logScope.value, useSelection ? `selection=${selection.length}` : '']
+      .filter(Boolean)
+      .join(' '),
   })
 }
 
@@ -217,6 +223,7 @@ function loadEarlierLogs() {
 
 const filteredLogsForAI = ref<readonly LogLineOut[]>([])
 const logScope = ref('')
+const selectedLogsForAI = ref<readonly LogLineOut[]>([])
 
 /**
  * 事件的 AI 通路：把当前 Pod 的事件原文当上下文问 ask。
@@ -539,7 +546,9 @@ function searchByName() {
       <Button
         variant="ghost" size="xs" class="touch-target"
         :aria-pressed="ai.open"
-        :aria-label="t('pod.aiAnalyze')"
+        :aria-label="selectedLogsForAI.length
+          ? t('pod.aiAnalyzeSelected', { count: selectedLogsForAI.length })
+          : t('pod.aiAnalyze')"
         @click="ai.open ? ai.close() : openAIAnalyzer()"
       >
         <template #icon>
@@ -656,6 +665,7 @@ function searchByName() {
                 :can-load-earlier="!logWidened && logLines.length >= LOG_TAIL"
                 @update:filtered="filteredLogsForAI = $event"
                 @update:scope="logScope = $event"
+                @update:selected-lines="selectedLogsForAI = $event"
                 @load-earlier="loadEarlierLogs"
                 @clear="logLines = []"
                 @consume-unread="logUnread = 0"

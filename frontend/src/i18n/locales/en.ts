@@ -506,6 +506,7 @@ export default {
     containers: 'Containers ({count})',
     containerLogs: 'Container logs',
     aiAnalyze: 'AI analysis',
+    aiAnalyzeSelected: 'Analyze {count} selected lines',
     askAiEvents: 'Ask AI about these events',
     eventsAiQuestion: 'What do these events say? Give the root cause, the impact, and what to do next.',
     eventsAiSummary: '{pod} · {count} events',
@@ -767,6 +768,9 @@ export default {
     // The level row already has an "All"; this one says what it filters.
     containerAll: 'All containers',
     searchPlaceholder: 'Filter (content / container / level) · / to focus search',
+    selectedCount: '{count} lines selected',
+    selectionHint: '⌘/Ctrl+click selects a row · Shift+click selects a range',
+    clearSelection: 'Clear selection',
     searchLabel: 'Filter logs',
     clearFilterLabel: 'Clear filter',
     searchHistoryLabel: 'Search history',

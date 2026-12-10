@@ -17,6 +17,7 @@ import { virtualWindow } from '@/lib/logVirtual'
 import { chipClasses } from '@/lib/chip'
 import { useLogFilters } from '@/composables/useLogFilters'
 import { buildLogScope } from '@/lib/logScope'
+import { orderSelection, selectRange, toggleLines } from '@/lib/logSelection'
 import { useLogSeverityCounts, SEVERITY_FILTER_CHIPS, cumulativeSeverityCounts } from '@/composables/useLogSeverityCounts'
 import { useLogKeyboardShortcuts } from '@/composables/useLogKeyboardShortcuts'
 import { useDebouncer } from '@/composables/useDebouncer'
@@ -77,6 +78,7 @@ const emit = defineEmits<{
   'consume-unread': []
   'update:filtered': [value: readonly LogLineOut[]]
   'update:scope': [value: string]
+  'update:selectedLines': [value: readonly LogLineOut[]]
   retry: []
   'load-earlier': []
 }>()
@@ -1420,6 +1422,43 @@ const logScope = computed(() => buildLogScope({
   container: selectedContainer.value,
 }))
 watch(logScope, (v) => emit('update:scope', v), { immediate: true })
+
+// === 行多选（「分析选中这几行」） ===
+//
+// 一行 = 读者看到的一行：折叠的重复行是一个整体，不会被切一半。
+// Cmd/Ctrl+点击切换，Shift+点击选区（替换式，同文件管理器）。普通点击
+// 不选行 —— 那是留给划词复制的。
+const selectedLines = ref<Set<LogLineOut>>(new Set())
+const selectionAnchor = ref<readonly LogLineOut[] | null>(null)
+
+function isSelected(group: Group): boolean {
+  return group.lines.every((l) => selectedLines.value.has(l.raw))
+}
+
+function onRowClick(e: MouseEvent, group: Group): void {
+  if (!e.metaKey && !e.ctrlKey && !e.shiftKey) return
+  e.preventDefault()
+  const target = group.lines.map((l) => l.raw)
+  if (e.shiftKey) {
+    // 区间按显示顺序取 —— 折叠组按整组进出。
+    const flat = groups.value.flatMap((g) => g.lines.map((l) => l.raw))
+    selectedLines.value = selectRange(flat, selectionAnchor.value, target)
+  } else {
+    selectedLines.value = toggleLines(selectedLines.value, target)
+    selectionAnchor.value = target
+  }
+}
+
+function clearSelection(): void {
+  selectedLines.value = new Set()
+  selectionAnchor.value = null
+}
+
+watch(selectedLines, (sel) => {
+  // 与 update:filtered 同一顺序（最新在前）；被筛掉的选中行排在最后而不
+  // 消失 —— 「已选 10 行」发出去 7 行是撒谎。
+  emit('update:selectedLines', orderSelection(displayedLines.value.map((d) => d.raw), sel))
+})
 
 watch(displayedLines, (v) => {
   emit('update:filtered', v.map(d => d.raw))
@@ -2964,6 +3003,27 @@ const helpRows = computed(() => [
       affordance that tells them how much they missed was the one they
       could not see.
     -->
+    <!--
+      行多选条：选了几行就一直说选了几行 —— 「分析选中这几行」的入口。
+      提示写在条里而不是只写在帮助面板：选择的语法（⌘/Ctrl/Shift+点击）
+      不是可发现的，读者按下第一下之前需要知道它。
+    -->
+    <div
+      v-if="selectedLines.size"
+      class="flex items-center gap-2 px-3 py-1 border-b border-border bg-muted/30 text-xs"
+      role="status"
+    >
+      <span class="font-medium text-foreground">{{ t('log.selectedCount', { count: selectedLines.size }) }}</span>
+      <span class="text-muted-foreground hidden md:inline">{{ t('log.selectionHint') }}</span>
+      <button
+        type="button"
+        class="ml-auto inline-flex items-center gap-1 px-2 min-h-6 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-target-y"
+        @click="clearSelection"
+      >
+        <X :size="12" :stroke-width="2" aria-hidden="true" />
+        {{ t('log.clearSelection') }}
+      </button>
+    </div>
     <div class="relative flex-1 min-h-0 flex">
     <!--
       sticky 的时间戳 / 严重度列必须跟这块滚动区同色（都是 bg-background）。
@@ -3069,9 +3129,11 @@ const helpRows = computed(() => [
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
                 group.key === citedKey && 'cite-row',
+                isSelected(group) && 'sel-row',
                 focusing && group.key !== focusKey && 'opacity-50',
               )"
-              v-memo="[group.lines[0].raw.content, group.lines[0].raw.severity, jsonExpanded.has(`${group.key}`), group.lines[0].traceId, truncatedExpanded.has(group.lines[0].raw.content), wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing, citedKey]"
+              @click="onRowClick($event, group)"
+              v-memo="[group.lines[0].raw.content, group.lines[0].raw.severity, jsonExpanded.has(`${group.key}`), group.lines[0].traceId, truncatedExpanded.has(group.lines[0].raw.content), wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing, citedKey, selectedLines]"
             >
               <!-- 「下一个」光标：常驻在当前视图第一个 ERROR 上。 -->
               <span v-if="group.key === focusKey" class="next-cursor" aria-hidden="true" />
@@ -3208,7 +3270,7 @@ const helpRows = computed(() => [
                 group.key === citedKey && 'cite-row',
                 focusing && group.key !== focusKey && 'opacity-50',
               )"
-              v-memo="[group.lines.length, group.expanded, group.lines[0].raw.content, group.lines[0].traceId, wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing, citedKey]"
+              v-memo="[group.lines.length, group.expanded, group.lines[0].raw.content, group.lines[0].traceId, wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing, citedKey, selectedLines]"
               role="button"
               tabindex="0"
               :aria-expanded="group.expanded"

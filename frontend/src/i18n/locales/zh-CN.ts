@@ -516,6 +516,7 @@ export default {
     containers: '容器 ({count})',
     containerLogs: '容器日志',
     aiAnalyze: 'AI 分析',
+    aiAnalyzeSelected: '分析选中 {count} 行',
     askAiEvents: '问 AI：这些事件',
     eventsAiQuestion: '这些事件说明了什么？请给出根因、影响和下一步建议。',
     eventsAiSummary: '{pod} · {count} 条事件',
@@ -782,6 +783,9 @@ export default {
     // 级别那一行已经有一个「全部」，这一行得说清楚自己筛的是什么。
     containerAll: '所有容器',
     searchPlaceholder: '过滤（内容 / 容器 / 级别） · / 聚焦搜索',
+    selectedCount: '已选 {count} 行',
+    selectionHint: '⌘/Ctrl+点击选中一行 · Shift+点击选区',
+    clearSelection: '清除选择',
     searchLabel: '过滤日志',
     clearFilterLabel: '清除过滤',
     searchHistoryLabel: '搜索历史',

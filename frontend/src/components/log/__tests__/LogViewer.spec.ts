@@ -868,3 +868,57 @@ describe('LogViewer — 筛选持久化', () => {
     w.unmount()
   })
 })
+
+describe('LogViewer 行多选', () => {
+  function mountLines() {
+    return mount(LogViewer, {
+      props: { lines: makeLines(4), unreadCount: 0 },
+      global: { plugins: [i18n] },
+    })
+  }
+
+  it('Cmd/Control+点击切换整行组的选择，并发出 update:selectedLines', async () => {
+    const w = mountLines()
+    const rows = w.findAll('.severity-row')
+    expect(rows.length).toBeGreaterThan(1)
+    await rows[0].trigger('click', { ctrlKey: true })
+    const sel = w.emitted('update:selectedLines')
+    expect(sel).toBeTruthy()
+    expect(sel!.at(-1)![0] as LogLineOut[]).toHaveLength(1)
+    // v-memo 那一行的依赖若漏了选择状态，选中底色永远不会出现。
+    await w.vm.$nextTick()
+    expect(rows[0].classes()).toContain('sel-row')
+    // 再点一次整组反选。
+    await rows[0].trigger('click', { ctrlKey: true })
+    expect(w.emitted('update:selectedLines')!.at(-1)![0] as LogLineOut[]).toHaveLength(0)
+  })
+
+  it('Shift+点击选区（替换式，同文件管理器）', async () => {
+    const w = mountLines()
+    const rows = w.findAll('.severity-row')
+    await rows[0].trigger('click', { ctrlKey: true })
+    await rows[2].trigger('click', { shiftKey: true })
+    const sel = w.emitted('update:selectedLines')!.at(-1)![0] as LogLineOut[]
+    expect(sel.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('普通点击不选行 —— 那是留给划词复制的', async () => {
+    const w = mountLines()
+    await w.findAll('.severity-row')[0].trigger('click')
+    expect(w.emitted('update:selectedLines')?.at(-1)?.[0] ?? []).toHaveLength(0)
+  })
+
+  it('选中条说清选了几行，并能一键清除', async () => {
+    const w = mountLines()
+    await w.findAll('.severity-row')[0].trigger('click', { metaKey: true })
+    await w.vm.$nextTick()
+    expect(w.text()).toContain('已选 1 行')
+    const clearBtn = w.findAll('button').find((b) => b.text().includes('清除选择'))
+    expect(clearBtn).toBeTruthy()
+    await clearBtn!.trigger('click')
+    expect(w.emitted('update:selectedLines')!.at(-1)![0] as LogLineOut[]).toHaveLength(0)
+    await w.vm.$nextTick()
+    expect(w.text()).not.toContain('已选')
+    w.unmount()
+  })
+})
