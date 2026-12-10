@@ -102,6 +102,21 @@ export const useAiStore = defineStore('ai', () => {
     open.value = true
   }
 
+  /**
+   * 面板开着时日志过滤变了 —— 片段跟着屏幕走。
+   *
+   * 最常见的排错流程是「过滤出错误行 → 问 AI → 再过滤 → 再问」；以前第二问
+   * 发的还是打开面板那一瞬间的旧快照，读者屏幕上明明是新的七行。片段与范围
+   * 都更新，但只在「正在分析的就是这个 Pod」时 —— 别处的刷新不串台。
+   */
+  function refreshAnalyzeSource(namespace: string, name: string, logContent: string, scope: string) {
+    const p = pod.value
+    if (!open.value || mode.value !== 'analyze' || !p) return
+    if (p.namespace !== namespace || p.name !== name) return
+    p.logContent = logContent
+    p.scope = scope
+  }
+
   function close() {
     open.value = false
     // The excerpt can be hundreds of lines; it does not outlive the panel.
@@ -112,6 +127,6 @@ export const useAiStore = defineStore('ai', () => {
   return {
     open, mode, pod, requestId, prefill,
     citeLine, citeSeq, requestCite, clearCite,
-    openAsk, openAnalyze, close,
+    openAsk, openAnalyze, close, refreshAnalyzeSource,
   }
 })

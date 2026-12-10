@@ -216,6 +216,17 @@ function loadEarlierLogs() {
 
 const filteredLogsForAI = ref<readonly LogLineOut[]>([])
 const logScope = ref('')
+
+// 片段跟着屏幕走：面板开着时改过滤，AI 发出去的就是此刻的视图，
+// 而不是打开面板那一瞬间的旧快照（「过滤 → 问 → 再过滤 → 再问」是主流程）。
+watch([filteredLogsForAI, logScope], ([lines, scope]) => {
+  ai.refreshAnalyzeSource(
+    namespace.value,
+    name.value,
+    [...lines].reverse().map((l) => l.content).join('\n'),
+    scope,
+  )
+})
 // Keep logUnread in sync with composable (it owns the count via SSR appends).
 // Module-level watch (not onMounted) so it survives HMR and the page-load
 // race between component setup and log stream startup.
