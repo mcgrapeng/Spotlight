@@ -111,11 +111,14 @@ test('readme screenshots', async () => {
     await page.route(/\/api\/v1\/ai\/analyze\/.*/, (route) =>
       route.fulfill({
         status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          answer: ANSWER, model: 'claude-3-5-sonnet',
-          latency_ms: 1420, input_tokens: 412, output_tokens: 286,
-        }),
+        // 分析现在走 SSE（analyzeStream）：mock 必须说同一种语言，否则
+        // 读不到 done 帧，loading 永远不结束。
+        contentType: 'text/event-stream',
+        body: [
+          ...ANSWER.split('\n').map((line) =>
+            `event: delta\ndata: ${JSON.stringify({ text: line + '\n' })}\n\n`),
+          'event: done\ndata: [DONE]\n\n',
+        ].join(''),
       }))
     await page.locator('main button[aria-label*="naly"]').first().click({ force: true })
     await page.waitForTimeout(1200)
