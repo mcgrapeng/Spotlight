@@ -106,6 +106,10 @@ at production at 3 a.m.
 
 - **Multi-cluster, one UI** — every context in your kubeconfig, switchable live.
 - **Real-time log stream** — SSE, all containers of a pod including init containers, ANSI colour preserved, deduplicated across reconnects, downloadable.
+- **Query language for the filter box** — `level:err container:app -healthz "connection refused"`: level as threshold, container exact, trace precise, `-` excludes, quotes for phrases, all AND-ed. Regex (`.*`) and match-case (`Aa`) switches; invalid regex falls back to literal and says so.
+- **Walk the hits** — a running n/N counter next to the search box; `n`/`N` jump through matches with wraparound, opening folded runs on the exact line.
+- **Time window** — all / 5m / 15m / 1h / 6h / 24h. Changing the window re-backfills through the same path as loadEarlier, never duplicating the replay.
+- **Trace panel** — one row per request in the window: id, line count, error count, first→last activity, same colour as the row stripes. Click to filter to that trace.
 - **Severity strip** — a minimap of the whole stream on the right edge; click or arrow-key to the next error.
 - **Events that fold** — the same sentence on six pods is one row, not six.
 - **Three table densities** — because a table you use for eight hours should fit the day you are having.
