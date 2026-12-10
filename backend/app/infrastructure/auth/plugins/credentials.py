@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 from app.infrastructure.auth.plugins.base import (
     AuthError, FormField, Identity, Kubeconfig,
 )
+from app.infrastructure.auth.exec_prereq import check_exec_prereqs
 from app.infrastructure.config.settings import get_settings
 from app.infrastructure.logging import get_logger
 
@@ -242,6 +243,12 @@ class CredentialsPlugin:
             raise AuthError("invalid_credentials", "kubeconfig 无法解析") from None
         if not names:
             raise AuthError("invalid_credentials", "kubeconfig 里没有可用的 context")
+
+        # exec 凭据（EKS / GKE / AKS / Teleport）登录前先预检：缺的插件按名字
+        # 报安装指引，而不是让读者看一个 SDK 原始异常。相对路径在这里拦下 ——
+        # SDK 用 kubeconfig 目录当 CWD，相对路径会指错地方。
+        if kubeconfig:
+            check_exec_prereqs(raw_kubeconfig)
 
         try:
             await asyncio.to_thread(_probe, path, current or names[0])

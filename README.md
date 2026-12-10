@@ -212,6 +212,11 @@ Pick one. All five are real and supported.
 Modes 1 and 2 share one Kubernetes identity. If you need each engineer to see
 only their own RBAC scope, use Teleport or the credentials plugin.
 
+Cloud-cluster kubeconfigs with exec credential plugins (EKS / GKE / AKS /
+Teleport) work through the credentials plugin; the plugin binaries must be on
+the machine that runs Culprit. See `docs/exec-plugins.md` for copy-paste
+snippets and the login-time preflight.
+
 <details>
 <summary>Bastion mode, in detail</summary>
 
