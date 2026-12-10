@@ -229,6 +229,39 @@ describe('LogViewer', () => {
     expect(wrapper.text()).not.toContain('plain text line')
   })
 
+  it('字段芯片追加条件而不是覆盖搜索框', async () => {
+    // 原来点击芯片直接 search.value = '"key":' —— 读者写好的其他条件被
+    // 整个抹掉。一个字段条件不该吃掉别的条件。
+    const wrapper = mount(LogViewer, {
+      props: {
+        lines: [
+          line('info', '{"id":1,"level":"ERROR"}'),
+          line('info', 'plain boom line'),
+          line('info', 'plain quiet line'),
+        ],
+        unreadCount: 0,
+      },
+      global: { plugins: [i18n] },
+    })
+    const input = wrapper.find('input[aria-label="过滤日志"]')
+    await input.setValue('boom')
+    await flushSearch(wrapper)
+    const chip = wrapper.findAll('button').find((b) => b.text() === 'level')
+    await chip!.trigger('click')
+    await flushSearch(wrapper)
+    expect((input.element as HTMLInputElement).value).toBe('boom "level":')
+    // 两个条件都生效：JSON 行带 level 字段但不含 boom，boom 行不带字段 —— 都走。
+    expect(wrapper.text()).not.toContain('"id":1')
+    expect(wrapper.text()).not.toContain('plain quiet line')
+    // 清除字段过滤只摘字段 token，其余条件保留。
+    const clear = wrapper.findAll('button').find((b) => b.text().includes('清除字段过滤'))
+    await clear!.trigger('click')
+    await flushSearch(wrapper)
+    expect((input.element as HTMLInputElement).value).toBe('boom')
+    expect(wrapper.text()).toContain('plain boom line')
+    wrapper.unmount()
+  })
+
   it('takes the keyboard without waiting for the mouse', async () => {
     // The panel's own placeholder advertises "/" (聚焦搜索). The shortcuts
     // used to be gated on the pointer being over the log, so the key it

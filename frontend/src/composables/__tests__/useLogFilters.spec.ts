@@ -62,3 +62,85 @@ describe('useLogFilters — trace filter', () => {
     expect(filtered.value.length).toBe(1)
   })
 })
+describe('useLogFilters — 查询语法', () => {
+  it('level: 是级别下限：err 包含 critical，不含 warn', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('a', 'warn'), line('b', 'error'), line('c', 'critical'), line('d', 'info'),
+    ])
+    const { filtered } = useLogFilters({ lines, search: ref('level:err'), minSeverity: ref(0) })
+    expect(filtered.value.map((l) => l.content)).toEqual(['b', 'c'])
+  })
+
+  it('level:unknown 只看未识别行', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('a', 'info'), line('b', 'unknown'),
+    ])
+    const { filtered } = useLogFilters({ lines, search: ref('level:unknown'), minSeverity: ref(0) })
+    expect(filtered.value.map((l) => l.content)).toEqual(['b'])
+  })
+
+  it('container: 精确匹配（app 不命中 app-frontend）', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('a', 'info', 'app'), line('b', 'info', 'app-frontend'),
+    ])
+    const { filtered } = useLogFilters({ lines, search: ref('container:app'), minSeverity: ref(0) })
+    expect(filtered.value.map((l) => l.content)).toEqual(['a'])
+  })
+
+  it('多条件 AND，- 排除', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('timeout retry ok'), line('timeout healthz probe'), line('other'),
+    ])
+    const { filtered } = useLogFilters({
+      lines, search: ref('timeout -healthz'), minSeverity: ref(0),
+    })
+    expect(filtered.value.map((l) => l.content)).toEqual(['timeout retry ok'])
+  })
+
+  it('短语匹配含空格的连续子串', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('connection refused now'), line('refused connection'),
+    ])
+    const { filtered } = useLogFilters({
+      lines, search: ref('"connection refused"'), minSeverity: ref(0),
+    })
+    expect(filtered.value.map((l) => l.content)).toEqual(['connection refused now'])
+  })
+
+  it('多词从「连续子串」升级为「AND」（这是有意的行为变化）', () => {
+    const lines = ref<readonly LogLineOut[]>([line('hello brave new world')])
+    const { filtered } = useLogFilters({ lines, search: ref('hello world'), minSeverity: ref(0) })
+    expect(filtered.value).toHaveLength(1)
+  })
+
+  it('悬空引号整串回落老语义：按连续子串匹配', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('say "dangling quote'), line('dangling " quote'),
+    ])
+    const { filtered } = useLogFilters({
+      lines, search: ref('"dangling quote'), minSeverity: ref(0),
+    })
+    // 老语义：整串（含引号）是连续子串。
+    expect(filtered.value.map((l) => l.content)).toEqual(['say "dangling quote'])
+  })
+
+  it('字段芯片的 `"key":` token 命中 JSON 行', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('{"id":1,"level":"ERROR"}'), line('plain'),
+    ])
+    const { filtered } = useLogFilters({ lines, search: ref('"level":'), minSeverity: ref(0) })
+    expect(filtered.value.map((l) => l.content)).toEqual(['{"id":1,"level":"ERROR"}'])
+  })
+
+  it('组合条件：级别 + 容器 + 排除', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('timeout in app', 'error', 'app'),
+      line('timeout in app', 'warn', 'app'),
+      line('timeout healthz', 'error', 'app'),
+    ])
+    const { filtered } = useLogFilters({
+      lines, search: ref('level:warn container:app -healthz'), minSeverity: ref(0),
+    })
+    expect(filtered.value.map((l) => l.severity)).toEqual(['error', 'warn'])
+  })
+})

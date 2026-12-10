@@ -782,7 +782,7 @@ export default {
     container: '容器',
     // 级别那一行已经有一个「全部」，这一行得说清楚自己筛的是什么。
     containerAll: '所有容器',
-    searchPlaceholder: '过滤（内容 / 容器 / 级别） · / 聚焦搜索',
+    searchPlaceholder: '过滤 —— level:err container:app -噪声 "精确短语" · / 聚焦搜索',
     selectedCount: '已选 {count} 行',
     selectionHint: '⌘/Ctrl+点击选中一行 · Shift+点击选区',
     clearSelection: '清除选择',

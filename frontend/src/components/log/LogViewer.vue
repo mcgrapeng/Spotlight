@@ -17,6 +17,7 @@ import { virtualWindow } from '@/lib/logVirtual'
 import { chipClasses } from '@/lib/chip'
 import { useLogFilters } from '@/composables/useLogFilters'
 import { buildLogScope } from '@/lib/logScope'
+import { parseLogQuery } from '@/lib/logQuery'
 import { orderSelection, selectRange, toggleLines } from '@/lib/logSelection'
 import { useLogSeverityCounts, SEVERITY_FILTER_CHIPS, cumulativeSeverityCounts } from '@/composables/useLogSeverityCounts'
 import { useLogKeyboardShortcuts } from '@/composables/useLogKeyboardShortcuts'
@@ -2363,10 +2364,20 @@ function applyFieldFilter(key: string) {
   // never `level=` — so every field chip filtered to ZERO lines: the whole
   // chip row was a dead control for exactly the case it exists to serve.
   // `"level":` is in the line, and it works for numbers too (`"n":5000`).
-  search.value = `"${key}":`
+  //
+  // 追加而不是覆盖：一个字段条件不该吃掉读者已经写下的其他条件
+  //（原来直接 search.value = '"key":'，搜索框里的一切都被抹掉）。
+  const token = `"${key}":`
+  const q = search.value.trim()
+  if (q.split(/\s+/).includes(token)) return
+  search.value = q ? `${q} ${token}` : token
 }
 function clearFieldFilter() {
-  search.value = ''
+  // 只摘掉字段 token（`"key":`），其余条件原样保留。
+  search.value = search.value
+    .split(/\s+/)
+    .filter((tok) => tok && !/^"[^"]+":$/.test(tok))
+    .join(' ')
 }
 
 // === Long line truncation (> TRUNCATE_LIMIT chars → show first N + expand) ===
@@ -2418,9 +2429,16 @@ function applySearchHighlight(html: string): string {
   // ponytail: skip highlight when filter is a `trace:` lookup — the visible
   // content never contains the bare query string, only an embedded UUID, so
   // highlighting wastes a regex pass per row.
-  if (q.toLowerCase().startsWith('trace:')) return html
-  const qEsc = escapeHtml(q)
-  const re = new RegExp(`(${escapeRegex(qEsc)})`, 'gi')
+  if (traceFilterActive.value) return html
+  // 高亮查询里 include 的文本条件；字段条件（level:…）的值不硬塞进内容。
+  // 悬空引号等不构成语法时整串按老语义高亮。
+  const { terms, legacy } = parseLogQuery(q)
+  const words = legacy !== null
+    ? [legacy]
+    : terms.flatMap((t) => (!t.exclude && t.field === 'text' ? [t.value] : []))
+  if (!words.length) return html
+  const qEsc = words.map((w) => escapeHtml(w))
+  const re = new RegExp(`(${qEsc.map(escapeRegex).join('|')})`, 'gi')
   // Only the text BETWEEN tags is content. The HTML carries class names —
   // `text-red-600` — and replacing every match in the whole string put the
   // <mark> INSIDE the class attribute, so searching for "red" (or "text",

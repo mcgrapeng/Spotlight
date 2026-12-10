@@ -1,16 +1,9 @@
 import { computed, type Ref } from 'vue'
 import type { LogLineOut } from '@/api/types'
 import { isUnknownSeverity } from '@/composables/useLogSeverityCounts'
+import { parseLogQuery, SEVERITY_RANK, type LogTerm } from '@/lib/logQuery'
 
-export const SEVERITY_RANK: Record<string, number> = {
-  trace: 0, debug: 0, info: 1, notice: 1,
-  warn: 2, warning: 2, error: 3, err: 3,
-  critical: 4, fatal: 4, alert: 4, emergency: 4,
-  // ponytail: unknown 归 0（不是 1）。它在「INFO+」这一档里以前算 INFO，
-  // 于是芯片写着「INFO+ 513」，而真相是 513 行都没被认出来。归 0 之后
-  // 它只在「全部」里出现，芯片自己会说实话。
-  unknown: 0,
-}
+export { SEVERITY_RANK }
 
 const TRACE_ID_RE = /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i
 
@@ -36,6 +29,28 @@ export function parseTraceQuery(q: string): string | null {
   return rest
 }
 
+/** 一行对一个条件的命中判定。 */
+function termMatches(t: LogTerm, l: LogLineOut): boolean {
+  switch (t.field) {
+    case 'level':
+      return t.unknownOnly
+        ? isUnknownSeverity(l.severity)
+        : (SEVERITY_RANK[l.severity.toLowerCase()] ?? 0) >= t.rank
+    case 'container':
+      return l.container.toLowerCase() === t.value
+    case 'trace':
+      return cachedTraceId(l) === t.value
+    case 'text':
+      // 老语义：content / container / severity 任一包含即命中 ——
+      // 所以打 "error" 能找到 error 行（级别是搜索能命中的维度）。
+      return (
+        l.content.toLowerCase().includes(t.value)
+        || l.container.toLowerCase().includes(t.value)
+        || (l.severity ?? '').toLowerCase().includes(t.value)
+      )
+  }
+}
+
 export interface UseLogFiltersOpts {
   lines: Ref<readonly LogLineOut[]>
   search: Ref<string>
@@ -54,25 +69,27 @@ export function useLogFilters(opts: UseLogFiltersOpts) {
   // count within the current container; the container chips count within
   // the current level. That needs the search-only set on its own.
   const searchMatched = computed(() => {
-    const q = opts.search.value.trim().toLowerCase()
-    const traceQ = q.startsWith('trace:') ? q.slice('trace:'.length).trim() : null
+    const { terms, legacy } = parseLogQuery(opts.search.value)
 
     const out: LogLineOut[] = []
     for (const l of opts.lines.value) {
-      if (traceQ !== null) {
-        // Trace filter path: must match trace_id, content match is skipped
-        // so a UUID-string typed in plain search doesn't pull unrelated lines.
-        if (cachedTraceId(l) !== traceQ) continue
-      } else if (q) {
-        // The level is no longer IN the content: the backend strips the
-        // app's own "<timestamp> <LEVEL>" prefix, because the panel shows
-        // both in its own columns. So the severity is part of what a search
-        // can match — typing "error" finds the error lines.
+      if (legacy !== null) {
+        // 整串不构成语法（悬空引号等）：老的子串语义，一个字都不变。
         if (
-          !l.content.toLowerCase().includes(q)
-          && !l.container.toLowerCase().includes(q)
-          && !(l.severity ?? '').toLowerCase().includes(q)
+          !l.content.toLowerCase().includes(legacy)
+          && !l.container.toLowerCase().includes(legacy)
+          && !(l.severity ?? '').toLowerCase().includes(legacy)
         ) continue
+      } else {
+        // 多条件 AND；-开头的条件取反。
+        let ok = true
+        for (const t of terms) {
+          if (termMatches(t, l) === t.exclude) {
+            ok = false
+            break
+          }
+        }
+        if (!ok) continue
       }
       out.push(l)
     }
@@ -96,10 +113,9 @@ export function useLogFilters(opts: UseLogFiltersOpts) {
     return out
   })
 
-  const traceFilterActive = computed(() => {
-    const q = opts.search.value.trim().toLowerCase()
-    return q.startsWith('trace:')
-  })
+  const traceFilterActive = computed(() =>
+    parseLogQuery(opts.search.value).terms.some((t) => t.field === 'trace'),
+  )
 
   return { filtered, searchMatched, traceFilterActive }
 }
