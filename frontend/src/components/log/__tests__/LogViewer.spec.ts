@@ -1032,3 +1032,62 @@ describe('LogViewer 时间窗口', () => {
     document.body.innerHTML = ''
   })
 })
+
+describe('LogViewer trace 面板', () => {
+  it('⋯ 菜单打开 trace 列表，点一行变成 trace 过滤', async () => {
+    const tid = '11111111-2222-3333-4444-555555555555'
+    const w = mount(LogViewer, {
+      props: {
+        lines: [line('info', `req start ${tid}`), line('error', `boom ${tid}`), line('info', 'no trace here')],
+        unreadCount: 0,
+      },
+      global: { plugins: [i18n] },
+    })
+    const menuBtn = w.findAll('button').find((b) => b.attributes('aria-label') === '更多')!
+    await menuBtn.trigger('click')
+    await w.vm.$nextTick()
+    // 菜单项与对话框都可能传送到 body：两边都找。
+    const roots = [w.element as HTMLElement, document.body]
+    const findIn = (pred: (b: HTMLButtonElement) => boolean) => {
+      for (const root of roots) {
+        const hit = Array.from(root.querySelectorAll('button')).find((b) => pred(b as HTMLButtonElement))
+        if (hit) return hit as HTMLButtonElement
+      }
+      return undefined
+    }
+    const item = findIn((b) => b.textContent?.includes('Trace 列表') ?? false)!
+    expect(item).toBeTruthy()
+    item.click()
+    await w.vm.$nextTick()
+
+    // 面板里每行一个请求；点它 = trace 过滤。
+    const row = findIn((b) => (b.getAttribute('title') ?? '') === tid)!
+    expect(row).toBeTruthy()
+    row.click()
+    await w.vm.$nextTick()
+    const input = w.find('input[aria-label="过滤日志"]').element as HTMLInputElement
+    expect(input.value).toBe(`trace:${tid}`)
+    w.unmount()
+    document.body.innerHTML = ''
+  })
+
+  it('没有 trace 的缓冲说清「没有」，不摆空列表', async () => {
+    const w = mount(LogViewer, {
+      props: { lines: [line('info', 'plain line')], unreadCount: 0 },
+      global: { plugins: [i18n] },
+    })
+    // 无 trace 时入口直接禁用 —— 打开一个空面板是白跑一趟。
+    const menuBtn = w.findAll('button').find((b) => b.attributes('aria-label') === '更多')!
+    await menuBtn.trigger('click')
+    await w.vm.$nextTick()
+    const roots = [w.element as HTMLElement, document.body]
+    let item: HTMLButtonElement | undefined
+    for (const root of roots) {
+      item = Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes('Trace 列表')) as HTMLButtonElement | undefined
+      if (item) break
+    }
+    expect(item!.disabled).toBe(true)
+    w.unmount()
+    document.body.innerHTML = ''
+  })
+})

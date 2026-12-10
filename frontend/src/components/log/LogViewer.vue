@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 import {
   Search, Pause, Play, ChevronUp, ChevronDown, ChevronRight, ChevronsRight,
   Copy, X, Terminal, WrapText, Download, AlertCircle, HelpCircle,
-  MoreHorizontal, Trash2, CircleX, Clock,
+  MoreHorizontal, Trash2, CircleX, Clock, Activity,
 } from '@lucide/vue'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,8 @@ import { useLogFilters } from '@/composables/useLogFilters'
 import { buildLogScope } from '@/lib/logScope'
 import { parseLogQuery, compileText, hasInvalidRegex, type MatchOptions } from '@/lib/logQuery'
 import { orderSelection, selectRange, toggleLines } from '@/lib/logSelection'
+import { summarizeTraces, traceIdColor } from '@/lib/traceList'
+import TraceList from '@/components/log/TraceList.vue'
 import { useLogSeverityCounts, SEVERITY_FILTER_CHIPS, cumulativeSeverityCounts } from '@/composables/useLogSeverityCounts'
 import { useLogKeyboardShortcuts } from '@/composables/useLogKeyboardShortcuts'
 import { useDebouncer } from '@/composables/useDebouncer'
@@ -293,13 +295,7 @@ const TRACE_ID_RE = /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 function extractTraceId(content: string): string | null {
   return content.match(TRACE_ID_RE)?.[1] ?? null
 }
-function traceIdColor(tid: string): string {
-  let h = 0
-  for (let i = 0; i < tid.length; i++) {
-    h = ((h << 5) - h + tid.charCodeAt(i)) | 0
-  }
-  return `hsl(${Math.abs(h) % 360} 60% 45%)`
-}
+// traceIdColor 在 lib/traceList.ts：行竖条与 trace 列表的色块同一份 hash。
 
 // ponytail: JSON cache must live BEFORE the WeakMap helpers — they call parseJson at
 // decorate-time, and decorate runs when watch(displayedLines, {immediate:true}) tracks
@@ -1833,6 +1829,29 @@ function setTimeRange(v: string | null): void {
   emit('update:since', v)
 }
 
+// === trace 面板（请求级排障的入口） ===
+//
+// trace 以前要「先撞见一行才知道有 trace」；列表让读者从「哪个请求出事了」
+// 进入。点一行 = 现有的 trace 过滤（同 toggleTraceFilter）。
+const traceListOpen = ref(false)
+
+const traceSummaries = computed(() => {
+  const entries: Array<{ traceId: string; timestamp: string; isError: boolean }> = []
+  for (const g of groups.value) {
+    for (const l of g.lines) {
+      if (l.traceId) {
+        entries.push({ traceId: l.traceId, timestamp: l.raw.timestamp, isError: isErrorLine(l) })
+      }
+    }
+  }
+  return summarizeTraces(entries)
+})
+
+function onTraceSelect(tid: string): void {
+  traceListOpen.value = false
+  toggleTraceFilter(tid)
+}
+
 useLogKeyboardShortcuts(
   {
     focusSearch: focusSearchInput,
@@ -3084,6 +3103,17 @@ const helpRows = computed(() => [
               <Download :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
               <span class="flex-1">{{ t('log.downloadLabel') }}</span>
             </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
+              :disabled="!traceSummaries.length"
+              :aria-label="t('log.traceListLabel')"
+              @click="moreOpen = false; traceListOpen = true"
+            >
+              <Activity :size="14" :stroke-width="1.75" class="text-muted-foreground shrink-0" />
+              <span class="flex-1">{{ t('log.traceListLabel') }}</span>
+              <span class="text-xs text-muted-foreground tabular-nums">{{ traceSummaries.length }}</span>
+            </button>
           </div>
           <div class="border-t border-border p-1">
             <button
@@ -3822,6 +3852,23 @@ const helpRows = computed(() => [
       next to "copy all" — two different risk levels side by side. It asks
       first.
     -->
+    <!--
+      trace 面板：每行一个请求。点一行只看它 —— 请求级排障从
+      「哪个请求出事了」进入，而不是从「哪一行碰巧带着 trace」。
+    -->
+    <Dialog :open="traceListOpen" @update:open="(v) => (traceListOpen = v)">
+      <DialogContent class="sm:max-w-md font-sans">
+        <DialogTitle>{{ t('log.traceListTitle') }}</DialogTitle>
+        <p class="text-xs text-muted-foreground mb-2">{{ t('log.traceListHint') }}</p>
+        <TraceList
+          v-if="traceSummaries.length"
+          :traces="traceSummaries"
+          @select="onTraceSelect"
+        />
+        <p v-else class="py-6 text-center text-sm text-muted-foreground">{{ t('log.traceListEmpty') }}</p>
+      </DialogContent>
+    </Dialog>
+
     <Dialog :open="clearConfirmOpen" @update:open="(v) => (clearConfirmOpen = v)">
       <DialogContent class="sm:max-w-sm font-sans">
         <DialogTitle>{{ t('log.clearConfirmTitle') }}</DialogTitle>
