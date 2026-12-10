@@ -51,7 +51,7 @@ describe('LogViewer', () => {
       props: { lines: makeLines(20), unreadCount: 0 },
       global: { plugins: [i18n] },
     })
-    const chips = wrapper.findAll('button[aria-pressed]')
+    const chips = wrapper.findAll('div[data-filter="severity"] button[aria-pressed]')
     // "全部" + 3 thresholds + 未识别 = 5. DEBUG is deliberately absent: its
     // rank is 0, the same as "全部", so it used to render as a second active
     // black pill while meaning exactly the same thing. 未识别 is not a rank
@@ -952,6 +952,54 @@ describe('LogViewer 行多选', () => {
     expect(w.emitted('update:selectedLines')!.at(-1)![0] as LogLineOut[]).toHaveLength(0)
     await w.vm.$nextTick()
     expect(w.text()).not.toContain('已选')
+    w.unmount()
+  })
+})
+
+describe('LogViewer 正则 / 大小写开关', () => {
+  function mountLines() {
+    return mount(LogViewer, {
+      props: {
+        lines: [
+          line('info', 'retry 3 times'),
+          line('info', 'retry x times'),
+          line('info', 'plain'),
+        ],
+        unreadCount: 0,
+      },
+      global: { plugins: [i18n] },
+    })
+  }
+
+  it('正则开关让过滤器按模式筛，非法正则给提示且按字面匹配', async () => {
+    const w = mountLines()
+    const input = w.find('input[aria-label="过滤日志"]')
+    const regexBtn = w.findAll('button').find((b) => b.attributes('aria-label') === '正则')!
+    expect(regexBtn.attributes('aria-pressed')).toBe('false')
+    await regexBtn.trigger('click')
+    await input.setValue('retry \\d')
+    await flushSearch(w)
+    expect(w.text()).toContain('retry 3 times')
+    expect(w.text()).not.toContain('retry x times')
+
+    // 打半个括号：面板不筛不出行，还要说清在按字面匹配。
+    await input.setValue('retry (')
+    await flushSearch(w)
+    expect(w.text()).toContain('正则不合法')
+    w.unmount()
+  })
+
+  it('大小写开关与筛选一起持久化（同 StoredFilters）', async () => {
+    const w = mountLines()
+    const caseBtn = w.findAll('button').find((b) => b.attributes('aria-label') === '区分大小写')!
+    await caseBtn.trigger('click')
+    await w.vm.$nextTick()
+    let stored: Record<string, unknown> = {}
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i)
+      if (k && k.includes('log-filter')) stored = JSON.parse(sessionStorage.getItem(k) ?? '{}')
+    }
+    expect(stored.caseSensitive).toBe(true)
     w.unmount()
   })
 })

@@ -33,7 +33,7 @@ function mountViewer(lines: LogLineOut[]) {
 describe('LogViewer severity filter chips', () => {
   it('级别芯片不戴图标 —— 文字与颜色已经说明级别，一排小图标只是噪声', () => {
     const wrapper = mountViewer([line('error', 'boom'), line('warn', 'meh'), line('info', 'ok')])
-    const chips = wrapper.findAll('button[aria-pressed]')
+    const chips = wrapper.findAll('div[data-filter="severity"] button[aria-pressed]')
     // "全部" + WARN + ERROR + 未识别 — and NOT "≥ INFO": those three lines
     // are exactly the lines "≥ INFO" would show, so the chip would say the
     // same 3 as 全部 and the row would carry two controls for one thing.

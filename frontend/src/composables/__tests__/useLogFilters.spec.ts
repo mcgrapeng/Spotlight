@@ -144,3 +144,41 @@ describe('useLogFilters — 查询语法', () => {
     expect(filtered.value.map((l) => l.severity)).toEqual(['error', 'warn'])
   })
 })
+
+describe('useLogFilters — 正则与大小写', () => {
+  const off = ref(false)
+  const on = ref(true)
+
+  it('正则模式命中模式而不是字面', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('retry 3 times'), line('retry x times'), line('other'),
+    ])
+    const { filtered } = useLogFilters({
+      lines, search: ref('retry \\d'), minSeverity: ref(0), regexMode: on,
+    })
+    expect(filtered.value.map((l) => l.content)).toEqual(['retry 3 times'])
+  })
+
+  it('非法正则回落字面量，不筛不出行', () => {
+    const lines = ref<readonly LogLineOut[]>([line('literal m-( here'), line('plain')])
+    const { filtered } = useLogFilters({
+      lines, search: ref('m-('), minSeverity: ref(0), regexMode: on,
+    })
+    expect(filtered.value.map((l) => l.content)).toEqual(['literal m-( here'])
+  })
+
+  it('区分大小写开关只影响裸词（level: 语义不变）', () => {
+    const lines = ref<readonly LogLineOut[]>([
+      line('Error boom'), line('error boom'), line('x', 'error'),
+    ])
+    const exact = useLogFilters({
+      lines, search: ref('Error'), minSeverity: ref(0), caseSensitive: on,
+    })
+    expect(exact.filtered.value.map((l) => l.content)).toEqual(['Error boom'])
+    const folded = useLogFilters({
+      lines, search: ref('Error'), minSeverity: ref(0), caseSensitive: off,
+    })
+    // 不区分大小写时 severity 也是命中维度（老语义）：三行全中。
+    expect(folded.filtered.value).toHaveLength(3)
+  })
+})

@@ -2,7 +2,7 @@
  * 查询语法的行为契约：向后兼容是硬约束 —— 解析不出来整串按老语义。
  */
 import { describe, expect, it } from 'vitest'
-import { parseLogQuery } from '../logQuery'
+import { parseLogQuery, compileText, hasInvalidRegex } from '../logQuery'
 
 describe('parseLogQuery', () => {
   it('裸词 = 老的子串条件', () => {
@@ -94,6 +94,48 @@ describe('parseLogQuery', () => {
       { exclude: false, field: 'container', value: 'app' },
       { exclude: true, field: 'text', value: 'healthz' },
       { exclude: false, field: 'text', value: 'connection refused' },
+    ])
+  })
+})
+
+describe('compileText / hasInvalidRegex', () => {
+  const literal = { caseSensitive: false, regex: false }
+
+  it('字面量模式：元字符不当正则', () => {
+    expect(compileText('a.c', literal).test('abc')).toBe(false)
+    expect(compileText('a.c', literal).test('xa.cy')).toBe(true)
+  })
+
+  it('正则模式：模式生效', () => {
+    const re = compileText('m-\\d+', { caseSensitive: false, regex: true })
+    expect(re.test('got m-42 here')).toBe(true)
+    expect(re.test('got m-x here')).toBe(false)
+  })
+
+  it('非法正则回落字面量 —— 打半个括号不炸面板', () => {
+    const re = compileText('m-(', { caseSensitive: false, regex: true })
+    expect(re.test('literal m-( here')).toBe(true)
+    expect(re.test('plain')).toBe(false)
+  })
+
+  it('区分大小写开关', () => {
+    expect(compileText('Error', literal).test('error line')).toBe(true)
+    expect(compileText('Error', { caseSensitive: true, regex: false }).test('error line')).toBe(false)
+    expect(compileText('Error', { caseSensitive: true, regex: false }).test('Error line')).toBe(true)
+  })
+
+  it('hasInvalidRegex 只在正则模式下报警', () => {
+    expect(hasInvalidRegex('m-(', { caseSensitive: false, regex: true })).toBe(true)
+    expect(hasInvalidRegex('m-(', literal)).toBe(false)
+    expect(hasInvalidRegex('m-\\d+', { caseSensitive: false, regex: true })).toBe(false)
+    // 字段条件不参与正则（level: 的语义不变）。
+    expect(hasInvalidRegex('level:err m-(', { caseSensitive: false, regex: true })).toBe(true)
+    expect(hasInvalidRegex('level:err', { caseSensitive: false, regex: true })).toBe(false)
+  })
+
+  it('text 条件保留原始大小写', () => {
+    expect(parseLogQuery('Error').terms).toEqual([
+      { exclude: false, field: 'text', value: 'Error' },
     ])
   })
 })

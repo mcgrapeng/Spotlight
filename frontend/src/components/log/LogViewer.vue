@@ -17,7 +17,7 @@ import { virtualWindow } from '@/lib/logVirtual'
 import { chipClasses } from '@/lib/chip'
 import { useLogFilters } from '@/composables/useLogFilters'
 import { buildLogScope } from '@/lib/logScope'
-import { parseLogQuery } from '@/lib/logQuery'
+import { parseLogQuery, compileText, hasInvalidRegex, type MatchOptions } from '@/lib/logQuery'
 import { orderSelection, selectRange, toggleLines } from '@/lib/logSelection'
 import { useLogSeverityCounts, SEVERITY_FILTER_CHIPS, cumulativeSeverityCounts } from '@/composables/useLogSeverityCounts'
 import { useLogKeyboardShortcuts } from '@/composables/useLogKeyboardShortcuts'
@@ -129,6 +129,13 @@ const search = ref('')
  * 合批周期对齐。
  */
 const appliedSearch = ref('')
+// 查询模式开关：正则 / 区分大小写 —— 是**模式**不是筛选（不进
+// clearAllFilters），但与筛选同存（读者的口味，换 Pod 不丢）。
+const caseSensitive = ref(false)
+const regexMode = ref(false)
+const regexInvalid = computed(() =>
+  hasInvalidRegex(appliedSearch.value, { caseSensitive: caseSensitive.value, regex: regexMode.value }),
+)
 /**
  * 120ms 是 SSE flush 的合批周期（usePodLogs），两个合批周期对齐。
  *
@@ -268,6 +275,8 @@ const { filtered, searchMatched, traceFilterActive } = useLogFilters({
   search: appliedSearch,
   minSeverity,
   unknownOnly,
+  caseSensitive,
+  regexMode,
 })
 
 /** 恢复：把读者送回他离开的那个位置。 */
@@ -1266,6 +1275,8 @@ interface StoredFilters {
   minSeverity?: number
   unknownOnly?: boolean
   container?: string | null
+  caseSensitive?: boolean
+  regexMode?: boolean
 }
 
 /** 读回来的值必须逐一校验：sessionStorage 里的东西可能是上一版写的。 */
@@ -1277,6 +1288,8 @@ function restoreFilters(): void {
   }
   if (typeof m.unknownOnly === 'boolean') unknownOnly.value = m.unknownOnly
   if (typeof m.container === 'string') selectedContainer.value = m.container
+  if (typeof m.caseSensitive === 'boolean') caseSensitive.value = m.caseSensitive
+  if (typeof m.regexMode === 'boolean') regexMode.value = m.regexMode
   dropUnavailableContainer()
 }
 
@@ -1308,13 +1321,16 @@ restoreFilters()
  * 写在 watcher 里而不是每次操作里：三个 ref 有六处写点（两个 toggle 函数、
  * `clearAllFilters`、`e` 快捷键、容器芯片……），散着写必然漏一处。
  */
-watch([minSeverity, unknownOnly, selectedContainer], ([sev, unknown, container]) => {
+watch([minSeverity, unknownOnly, selectedContainer, caseSensitive, regexMode], ([sev, unknown, container, caseSens, regex]) => {
   // 全是默认值就不存 —— 存了也只是让下一次多读一次。
-  if (sev === 0 && !unknown && !container) {
+  if (sev === 0 && !unknown && !container && !caseSens && !regex) {
     removeItem('session', filterStorageKey.value)
     return
   }
-  writeJson('session', filterStorageKey.value, { minSeverity: sev, unknownOnly: unknown, container })
+  writeJson('session', filterStorageKey.value, {
+    minSeverity: sev, unknownOnly: unknown, container,
+    caseSensitive: caseSens, regexMode: regex,
+  })
 })
 
 /**
@@ -1328,6 +1344,8 @@ watch(filterStorageKey, () => {
   minSeverity.value = 0
   unknownOnly.value = false
   selectedContainer.value = null
+  caseSensitive.value = false
+  regexMode.value = false
   restoreFilters()
 })
 // 列表变了也重新校验：恢复的值可能在这个 Pod 上成立、但容器在它运行期间被
@@ -2186,10 +2204,6 @@ function escapeHtml(s: string): string {
   )
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 function togglePause() {
   emit('update:streaming', !props.streaming)
   haptic('toggle')
@@ -2437,8 +2451,11 @@ function applySearchHighlight(html: string): string {
     ? [legacy]
     : terms.flatMap((t) => (!t.exclude && t.field === 'text' ? [t.value] : []))
   if (!words.length) return html
-  const qEsc = words.map((w) => escapeHtml(w))
-  const re = new RegExp(`(${qEsc.map(escapeRegex).join('|')})`, 'gi')
+  // 高亮跑在 escapeHtml 之后的文本上：正则模式的模式也按转义后的形态配
+  // （日志排错的模式几乎不含 HTML 特殊字符）。非法正则回落字面量。
+  const o: MatchOptions = { caseSensitive: caseSensitive.value, regex: regexMode.value }
+  const src = words.map((w) => compileText(escapeHtml(w), o).source).join('|')
+  const re = new RegExp(`(${src})`, o.caseSensitive ? 'g' : 'gi')
   // Only the text BETWEEN tags is content. The HTML carries class names —
   // `text-red-600` — and replacing every match in the whole string put the
   // <mark> INSIDE the class attribute, so searching for "red" (or "text",
@@ -2667,7 +2684,9 @@ const helpRows = computed(() => [
       一件事」；窄屏 flex-wrap 自然折行，芯片组自己可横向滚。
     -->
     <div class="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-border bg-muted shrink-0">
-      <div class="flex flex-wrap items-center gap-1 shrink-0">
+      <!-- data-filter：级别芯片组的稳定锚点（工具栏上的开关按钮也是
+           aria-pressed，测试要能把「筛选档位」与「模式开关」分开数）。 -->
+      <div class="flex flex-wrap items-center gap-1 shrink-0" data-filter="severity">
       <button
         type="button"
         :aria-pressed="minSeverity === 0"
@@ -2773,6 +2792,41 @@ const helpRows = computed(() => [
 
         一枚说人话的芯片：它存在 = 这个筛选在生效，点它清除。
       -->
+      <!--
+        查询模式开关：正则（.*）与区分大小写（Aa）。它们只作用于裸词/短语
+        （level: / container: 的语义不变），非法正则按字面匹配并在旁边说一句。
+      -->
+      <div class="inline-flex items-center rounded-md border border-input shrink-0">
+        <button
+          type="button"
+          :aria-pressed="regexMode"
+          :title="t('log.regexToggle')"
+          :aria-label="t('log.regexToggle')"
+          :class="cn(
+            'inline-flex items-center justify-center min-h-7 px-1.5 rounded-l-md rounded-r-none border-r border-input/60 text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            regexMode ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+          )"
+          @click="regexMode = !regexMode"
+        >.*</button>
+        <button
+          type="button"
+          :aria-pressed="caseSensitive"
+          :title="t('log.caseToggle')"
+          :aria-label="t('log.caseToggle')"
+          :class="cn(
+            'inline-flex items-center justify-center min-h-7 px-1.5 rounded-r-md rounded-l-none text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            caseSensitive ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+          )"
+          @click="caseSensitive = !caseSensitive"
+        >Aa</button>
+      </div>
+      <span
+        v-if="regexInvalid"
+        class="text-xs text-warning shrink-0 whitespace-nowrap"
+        role="status"
+      >{{ t('log.invalidRegex') }}</span>
       <button
         v-if="traceFilterActive"
         type="button"

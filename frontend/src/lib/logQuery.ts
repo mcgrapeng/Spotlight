@@ -32,8 +32,51 @@ export type LogTerm =
 
 export interface ParsedQuery {
   terms: LogTerm[]
-  /** 非空 = 整串不构成语法，按老的子串语义处理（值已小写）。 */
+  /** 非空 = 整串不构成语法，按老的子串语义处理（**原始大小写**）。 */
   legacy: string | null
+}
+
+/** 匹配选项：正则只作用于裸词/短语（text 条件），字段条件语义不变。 */
+export interface MatchOptions {
+  caseSensitive: boolean
+  regex: boolean
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * 编译一个文本条件的匹配器。**非法正则回落字面量** —— 读者打到一半的
+ * 半个括号不该让整个面板筛不出行。
+ */
+export function compileText(value: string, opts: MatchOptions): RegExp {
+  const flags = opts.caseSensitive ? '' : 'i'
+  if (opts.regex) {
+    try {
+      return new RegExp(value, flags)
+    } catch {
+      /* 回落字面量 */
+    }
+  }
+  return new RegExp(escapeRegExp(value), flags)
+}
+
+/** 当前查询里有没有编不出来的正则（给界面一个轻提示的依据）。 */
+export function hasInvalidRegex(query: string, opts: MatchOptions): boolean {
+  if (!opts.regex) return false
+  const { terms, legacy } = parseLogQuery(query)
+  const values = legacy !== null
+    ? [legacy]
+    : terms.flatMap((t) => (!t.exclude && t.field === 'text' ? [t.value] : []))
+  return values.some((v) => {
+    try {
+      new RegExp(v)
+      return false
+    } catch {
+      return true
+    }
+  })
 }
 
 const TRACE_PAYLOAD_RE = /^[0-9a-f-]{8,}$/
@@ -80,7 +123,7 @@ export function parseLogQuery(input: string): ParsedQuery {
   const rawTokens = tokenize(trimmed)
   if (rawTokens === null) {
     // 悬空引号：读者还在输入，这不是语法。整串按老语义，别报错打断他。
-    return { terms: [], legacy: trimmed.toLowerCase() }
+    return { terms: [], legacy: trimmed }
   }
   const terms: LogTerm[] = []
   for (const raw of rawTokens) {
@@ -94,11 +137,12 @@ export function parseLogQuery(input: string): ParsedQuery {
     // 引号是字面量的一部分（JSON 写作 `"level":`，搜 `level:` 反而匹不上），
     // 所以不包裹就一字不改地当子串。
     const wrapped = tok.length >= 2 && tok.startsWith('"') && tok.endsWith('"')
-    const value = (wrapped ? tok.slice(1, -1) : tok).toLowerCase()
+    const value = wrapped ? tok.slice(1, -1) : tok
     if (!value) continue
-    const colon = value.indexOf(':')
-    const key = colon > 0 ? value.slice(0, colon) : ''
-    const payload = colon > 0 ? value.slice(colon + 1) : ''
+    const lower = value.toLowerCase()
+    const colon = lower.indexOf(':')
+    const key = colon > 0 ? lower.slice(0, colon) : ''
+    const payload = colon > 0 ? lower.slice(colon + 1) : ''
     if ((key === 'level' || key === 'severity') && payload) {
       const level = mapLevel(payload)
       if (level) {
@@ -112,6 +156,7 @@ export function parseLogQuery(input: string): ParsedQuery {
       terms.push({ exclude, field: 'trace', value: payload })
       continue
     }
+    // text 条件保留**原始大小写**：区分大小写开关要拿它比。
     terms.push({ exclude, field: 'text', value })
   }
   return { terms, legacy: null }
