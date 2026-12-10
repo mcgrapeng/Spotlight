@@ -8,6 +8,7 @@ import { podsApi, eventsApi, favoritesApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useRelativeTime } from '@/composables/useRelativeTime'
 import { usePodLogs } from '@/composables/usePodLogs'
+import { composeEventsContext } from '@/lib/eventsForAI'
 import { useResource } from '@/composables/useResource'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { Button } from '@/components/ui/button'
@@ -216,6 +217,23 @@ function loadEarlierLogs() {
 
 const filteredLogsForAI = ref<readonly LogLineOut[]>([])
 const logScope = ref('')
+
+/**
+ * 事件的 AI 通路：把当前 Pod 的事件原文当上下文问 ask。
+ *
+ * 产品承诺「分析 pod 中的日志、事件」—— 日志有入口，事件一直没有。
+ * 事件原文（reason/message/次数/时间）就是模型要的全部证据。
+ */
+function askAiAboutEvents() {
+  const label = `${namespace.value}/${name.value}`
+  const { raw, shown, total } = composeEventsContext(podEvents.value, label)
+  ai.openAsk(t('pod.eventsAiQuestion'), {
+    context: raw,
+    summary: shown === total
+      ? t('pod.eventsAiSummary', { pod: label, count: total })
+      : t('pod.eventsAiSummaryTruncated', { pod: label, shown, total }),
+  })
+}
 
 // 片段跟着屏幕走：面板开着时改过滤，AI 发出去的就是此刻的视图，
 // 而不是打开面板那一瞬间的旧快照（「过滤 → 问 → 再过滤 → 再问」是主流程）。
@@ -653,6 +671,14 @@ function searchByName() {
               :description="t('pod.noEventsDescription')"
             />
             <div v-else class="space-y-2">
+              <div class="flex justify-end">
+                <Button variant="outline" size="xs" class="touch-target" @click="askAiAboutEvents">
+                  <template #icon>
+                    <Bot :size="14" :stroke-width="1.75" />
+                  </template>
+                  {{ t('pod.askAiEvents') }}
+                </Button>
+              </div>
               <div
                 v-for="ev in podEvents"
                 :key="ev.name"

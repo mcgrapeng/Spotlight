@@ -61,6 +61,12 @@ export const useAiStore = defineStore('ai', () => {
   const prefill = ref<string | null>(null)
 
   /**
+   * 预置的 ask 上下文（事件入口）：问题关于的是这份事件原文，不是集群快照。
+   * 面板拿它就不再去抓 stats —— 两份上下文不能混（同 buildContext 的教训）。
+   */
+  const askContext = ref<{ raw: string; summary: string } | null>(null)
+
+  /**
    * 读者点了答案里的引用角标 —— 请日志面板跳到那一行。
    *
    * 面板渲染在 `App.vue`（不是 `PodDetailView` 的子组件），所以这条请求要经过
@@ -85,9 +91,10 @@ export const useAiStore = defineStore('ai', () => {
   }
 
   /** Open the panel for a cluster-level question. */
-  function openAsk(question?: string) {
+  function openAsk(question?: string, preset?: { context: string; summary: string }) {
     mode.value = 'ask'
     pod.value = null
+    askContext.value = preset ? { raw: preset.context, summary: preset.summary } : null
     prefill.value = question?.trim() ? question.trim() : null
     requestId.value++
     open.value = true
@@ -97,6 +104,7 @@ export const useAiStore = defineStore('ai', () => {
   function openAnalyze(request: AiPodRequest) {
     mode.value = 'analyze'
     pod.value = request
+    askContext.value = null
     prefill.value = null
     requestId.value++
     open.value = true
@@ -122,10 +130,11 @@ export const useAiStore = defineStore('ai', () => {
     // The excerpt can be hundreds of lines; it does not outlive the panel.
     pod.value = null
     prefill.value = null
+    askContext.value = null
   }
 
   return {
-    open, mode, pod, requestId, prefill,
+    open, mode, pod, requestId, prefill, askContext,
     citeLine, citeSeq, requestCite, clearCite,
     openAsk, openAnalyze, close, refreshAnalyzeSource,
   }

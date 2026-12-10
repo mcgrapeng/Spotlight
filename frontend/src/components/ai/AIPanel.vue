@@ -155,6 +155,8 @@ interface ClusterSnapshot {
 }
 
 const snapshot = ref<ClusterSnapshot | null>(null)
+/** 事件入口自带上下文时的一句话摘要（不走集群快照）。 */
+const presetSummary = ref('')
 
 async function buildContext(): Promise<{ raw: string; summary: ClusterSnapshot }> {
   if (!cluster.activeCluster) throw new Error(t('ai.askNoActiveCluster'))
@@ -303,6 +305,17 @@ async function loadContext(): Promise<void> {
   const mine = ++contextSeq
   loadingContext.value = true
   try {
+    // 事件入口自带上下文（Pod 的事件原文）：不再抓集群快照 —— 两份上下文
+    // 不能混，模型回答的必须是读者带着来的那一份。
+    const preset = ai.askContext
+    if (preset) {
+      if (mine !== contextSeq) return
+      context.value = preset.raw
+      snapshot.value = null
+      presetSummary.value = preset.summary
+      return
+    }
+    presetSummary.value = ''
     const { raw, summary } = await buildContext()
     if (mine !== contextSeq) return
     context.value = raw
@@ -639,6 +652,7 @@ async function copyAnswer() {
 }
 
 const contextSummary = computed(() => {
+  if (presetSummary.value) return presetSummary.value
   const s = snapshot.value
   if (!s) return ''
   return t('ai.askContextSummary', {

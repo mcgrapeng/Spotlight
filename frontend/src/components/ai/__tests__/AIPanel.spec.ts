@@ -32,7 +32,7 @@ vi.mock('@/api/endpoints', () => ({
 import AIPanel from '@/components/ai/AIPanel.vue'
 import { useAiStore } from '@/stores/ai'
 import { getI18n } from '@/i18n'
-import { aiApi } from '@/api/endpoints'
+import { aiApi, podsApi } from '@/api/endpoints'
 
 const i18n = getI18n()
 
@@ -206,6 +206,30 @@ describe('AIPanel 提问框', () => {
     // kube-system" — the model got a namespace and a list of pods from
     // somewhere else.
     expect(podsApi.stats).toHaveBeenCalledWith('demo-cluster', 'default')
+  })
+
+  it('事件入口的预置上下文直接用，不抓集群快照', async () => {
+    const store = useAiStore()
+    ;(aiApi.askStream as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+      (...args: unknown[]) => {
+        const onDelta = args[3] as (t: string) => void
+        onDelta('ok')
+        return Promise.resolve()
+      },
+    )
+    mountPanel()
+    store.openAsk('what happened?', {
+      context: 'RAW EVENTS', summary: 'default/web-0 · 6 events',
+    })
+    await flushPromises()
+
+    // 两份上下文不能混：预置的事件原文就是模型要看的全部。
+    expect(podsApi.stats).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('default/web-0 · 6 events')
+
+    askButton().click()
+    await flushPromises()
+    expect((aiApi.askStream as unknown as ReturnType<typeof vi.fn>).mock.calls[0][2]).toBe('RAW EVENTS')
   })
 })
 

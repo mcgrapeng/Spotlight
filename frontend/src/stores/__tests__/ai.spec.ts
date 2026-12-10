@@ -40,4 +40,19 @@ describe('ai store · refreshAnalyzeSource', () => {
     ai.refreshAnalyzeSource('default', 'web-1', 'other pod', '')
     expect(ai.pod?.logContent).toBe('old')
   })
+
+  it('事件入口的预置上下文随 openAsk 设置、随 close 清空', () => {
+    const ai = useAiStore()
+    ai.openAsk('what happened?', { context: 'RAW EVENTS', summary: 's' })
+    expect(ai.askContext).toEqual({ raw: 'RAW EVENTS', summary: 's' })
+    ai.close()
+    expect(ai.askContext).toBeNull()
+  })
+
+  it('openAnalyze 不带上 ask 的预置上下文', () => {
+    const ai = useAiStore()
+    ai.openAsk('q?', { context: 'RAW', summary: 's' })
+    ai.openAnalyze({ namespace: 'd', name: 'p', logContent: 'x' })
+    expect(ai.askContext).toBeNull()
+  })
 })
