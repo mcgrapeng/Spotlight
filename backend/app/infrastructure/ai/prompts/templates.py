@@ -43,10 +43,12 @@ def build_ask_prompt(question: str, context: str) -> str:
     return f"# Question\n{question}\n\n# Cluster context\n{context}"
 
 
-def build_user_prompt(question: str, pod_ref, log_lines: list[str]) -> str:
+def build_user_prompt(question: str, pod_ref, log_lines: list[str], scope: str = "") -> str:
+    scope_line = f"# Scope: {scope}\n" if scope else ""
     head = (
         f"# Pod: {pod_ref.namespace}/{pod_ref.name}\n"
         f"# Cluster: {pod_ref.cluster or 'default'}\n"
+        f"{scope_line}"
         f"# Log lines: {len(log_lines)} (most recent last)\n\n"
     )
     body = "\n".join(f"- {line}" for line in log_lines)

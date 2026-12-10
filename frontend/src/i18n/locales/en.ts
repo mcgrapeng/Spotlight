@@ -581,6 +581,7 @@ export default {
     restoredAnswer: 'This is the answer to your previous question, kept when the panel reopened. The context may have changed.',
     analyzePrompt: 'Find the root cause, the anomalies and what to do about them',
     analyzeQuestionHint: 'Leave empty for the default root-cause analysis. Or ask anything about these lines — a time window, one error, one trace.',
+    scopeLabel: 'Scope:',
     analyzeFailed: 'The analysis failed',
     noProvider: 'Configure and enable a model in AI settings first',
     askTimeout: 'The request timed out — the model did not answer in time',

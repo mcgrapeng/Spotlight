@@ -311,7 +311,7 @@ async def analyze_logs(
 ):
     ref = ResourceRef(cluster=context or "", namespace=namespace, kind="Pod", name=name)
     try:
-        result = await uc.analyze_logs(payload.provider_id, ref, payload.log_lines, payload.question)
+        result = await uc.analyze_logs(payload.provider_id, ref, payload.log_lines, payload.question, payload.scope)
     except LLMTimeoutError as e:
         raise HTTPException(status_code=504, detail="模型响应超时，请稍后再试") from e
     except (ValueError, LookupError) as e:

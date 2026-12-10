@@ -83,6 +83,9 @@ class AIAnalysisRequest:
     log_lines: list[str]
     question: str = "请分析这些日志的根因、异常点和建议"
     max_lines: int = 200
+    # 范围声明（level>=error · container=app · trace=…）：告诉模型这些行是
+    # 怎么筛出来的，它的根因判断不能建立在「日志只有这些」的错前提上。
+    scope: str = ""
     # Set for a cluster-level question rather than a log excerpt. The
     # provider picks a different prompt for it: the pod prompt asks for a
     # root cause, the cluster prompt asks a question about the context.

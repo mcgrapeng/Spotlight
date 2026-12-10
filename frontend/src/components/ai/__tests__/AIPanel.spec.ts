@@ -209,6 +209,26 @@ describe('AIPanel 提问框', () => {
 })
 
 describe('AIPanel 日志片段', () => {
+  it('范围声明随请求发出，读者与模型看到同一个范围', async () => {
+    const store = useAiStore()
+    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      answer: 'ok', model: 'm', latency_ms: 1,
+    })
+    mountPanel()
+    store.openAnalyze({
+      namespace: 'default', name: 'p', logContent: 'a\nb',
+      scope: 'level>=error trace=9f2c',
+    })
+    await flushPromises()
+    // 面板先把范围亮给读者。
+    expect(document.body.textContent).toContain('level>=error trace=9f2c')
+    analyzeButton().click()
+    await flushPromises()
+    const call = (aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(call[5]).toBeTypeOf('string') // question（默认或自定义）
+    expect(call[6]).toBe('level>=error trace=9f2c') // scope
+  })
+
   it('发出去的是最近 200 行，按时间正序', async () => {
     const store = useAiStore()
     ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -271,7 +291,8 @@ describe('AIPanel 在飞的请求', () => {
     const store = useAiStore()
     ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       (...args: unknown[]) => new Promise((_resolve, reject) => {
-        const signal = args[6] as AbortSignal
+        // 按类型找 signal，不按下标 —— 参数表每加一个字段，下标就变一次。
+        const signal = args.find((a) => a instanceof AbortSignal) as AbortSignal
         signal.addEventListener('abort', () => {
           const e: any = new Error('canceled')
           e.name = 'CanceledError'

@@ -518,6 +518,7 @@ async function runRequest(): Promise<void> {
         p.id,
         logExcerpt.value.text.split('\n'),
         question.value.trim() || t('ai.analyzePrompt'),
+        ai.pod.scope ?? '',
         controller.signal,
       )
       if (mine !== answerSeq) return
@@ -837,6 +838,10 @@ const citedExcerpt = computed<string>(() => {
                 >{{ n }}</button>
               </div>
             </div>
+            <p
+              v-if="ai.pod?.scope"
+              class="mb-1.5 text-xs font-mono text-muted-foreground"
+            >{{ t('ai.scopeLabel') }} {{ ai.pod.scope }}</p>
             <pre class="text-xs font-mono bg-muted p-3 rounded-md overflow-auto max-h-[240px] whitespace-pre-wrap">{{ logExcerpt.text }}</pre>
           </div>
           <!--

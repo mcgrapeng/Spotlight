@@ -93,7 +93,7 @@ class AIUseCases:
 
     async def analyze_logs(
         self, provider_id: int, ref: ResourceRef,
-        log_lines: list[str], question: str,
+        log_lines: list[str], question: str, scope: str = "",
     ) -> AIAnalyzeOut:
         cfg = await self._repo.get_provider(provider_id)
         if cfg is None:
@@ -108,7 +108,8 @@ class AIUseCases:
         # preset; the DTO's 2000-line ceiling still guards the transport.
         bounded = log_lines[-500:]
         req = AIAnalysisRequest(
-            provider_id=provider_id, pod_ref=ref, log_lines=bounded, question=question,
+            provider_id=provider_id, pod_ref=ref, log_lines=bounded,
+            question=question, scope=scope,
         )
         result = await self._repo.analyze(cfg, req)
         return AIAnalyzeOut(

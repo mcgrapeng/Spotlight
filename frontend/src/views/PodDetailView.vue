@@ -154,10 +154,13 @@ function openAIAnalyzer() {
   ai.openAnalyze({
     namespace: namespace.value,
     name: name.value,
-    // 日志数组是最新在前；AI 面板按「最后 200 行」取片段，prompt 也告诉模型
+    // 日志数组是最新在前；AI 面板按「最后 N 行」取片段，prompt 也告诉模型
     // most recent last —— 所以这里反转成时间正序。
     logContent: [...filteredLogsForAI.value].reverse().map((l) => l.content).join('\n'),
     logPermission: logErrorPermission.value,
+    // 这些行是怎么筛出来的 —— 不说清，模型会把「只有 error 行」当成
+    // 「日志只有 error」。
+    scope: logScope.value,
   })
 }
 
@@ -212,6 +215,7 @@ function loadEarlierLogs() {
 }
 
 const filteredLogsForAI = ref<readonly LogLineOut[]>([])
+const logScope = ref('')
 // Keep logUnread in sync with composable (it owns the count via SSR appends).
 // Module-level watch (not onMounted) so it survives HMR and the page-load
 // race between component setup and log stream startup.
@@ -622,6 +626,7 @@ function searchByName() {
                 :window-lines="logWidened ? LOG_TAIL_WIDE : LOG_TAIL"
                 :can-load-earlier="!logWidened && logLines.length >= LOG_TAIL"
                 @update:filtered="filteredLogsForAI = $event"
+                @update:scope="logScope = $event"
                 @load-earlier="loadEarlierLogs"
                 @clear="logLines = []"
                 @consume-unread="logUnread = 0"

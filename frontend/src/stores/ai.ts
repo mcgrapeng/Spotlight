@@ -22,6 +22,12 @@ export interface AiPodRequest {
    */
   logContent: string
   /**
+   * 范围声明：这些行是怎么筛出来的（`level>=error · container=app · trace=…`）。
+   * 面板展示它，prompt 头也带上它 —— 不说清范围，模型会把「只有 error 行」
+   * 误当成「日志只有 error」，根因判断建立在错的前提上。
+   */
+  scope?: string
+  /**
    * 读不到这个 Pod 的日志时缺的权限（`pods.logs`）。
    *
    * 没有它，面板会把「没权限读」显示成「最近 0 行 / 0 字符」并静默禁用

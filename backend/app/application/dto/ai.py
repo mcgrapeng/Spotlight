@@ -37,6 +37,9 @@ class AIAnalyzeIn(BaseModel):
     provider_id: int
     question: str = "请分析这些日志的根因、异常点和建议"
     log_lines: list[str] = Field(default_factory=list, max_length=2000)
+    # 范围声明：这些行是怎么筛出来的（level>=error · trace=…）。它进 prompt
+    # 头 —— 不说清范围，模型会把「只有 error 行」误当成「日志只有 error」。
+    scope: str = Field(default="", max_length=500)
 
 
 class AIAskIn(BaseModel):

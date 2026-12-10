@@ -16,6 +16,7 @@ import { foldRuns, normalize } from '@/lib/logFold'
 import { virtualWindow } from '@/lib/logVirtual'
 import { chipClasses } from '@/lib/chip'
 import { useLogFilters } from '@/composables/useLogFilters'
+import { buildLogScope } from '@/lib/logScope'
 import { useLogSeverityCounts, SEVERITY_FILTER_CHIPS, cumulativeSeverityCounts } from '@/composables/useLogSeverityCounts'
 import { useLogKeyboardShortcuts } from '@/composables/useLogKeyboardShortcuts'
 import { useDebouncer } from '@/composables/useDebouncer'
@@ -75,6 +76,7 @@ const emit = defineEmits<{
   'update:autoFollow': [value: boolean]
   'consume-unread': []
   'update:filtered': [value: readonly LogLineOut[]]
+  'update:scope': [value: string]
   retry: []
   'load-earlier': []
 }>()
@@ -1408,6 +1410,16 @@ function jumpToBottom(instant = false) {
     recomputeVirtualRange()
   }
 }
+
+// 范围声明：过滤态 → 一句查询式 token 串，供 AI 分析当范围元数据。
+// 面板预览和模型 prompt 头用同一句话，读者与模型看到同一个范围。
+const logScope = computed(() => buildLogScope({
+  search: appliedSearch.value,
+  minSeverity: minSeverity.value,
+  unknownOnly: unknownOnly.value,
+  container: selectedContainer.value,
+}))
+watch(logScope, (v) => emit('update:scope', v), { immediate: true })
 
 watch(displayedLines, (v) => {
   emit('update:filtered', v.map(d => d.raw))

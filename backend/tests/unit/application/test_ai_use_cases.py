@@ -148,6 +148,19 @@ async def test_analyze_keeps_the_largest_ui_preset(uc):
     assert req.log_lines[0] == "l0"
 
 
+async def test_analyze_passes_scope_to_the_request(uc):
+    saved = await uc.upsert_provider(AIProviderConfig(
+        id=None, name="x", provider="openai", model="m", api_key="k",
+    ))
+    await uc.analyze_logs(
+        saved.id,
+        ResourceRef(cluster="", namespace="n", kind="Pod", name="p"),
+        ["l"], "?", scope="level>=error trace=9f2c",
+    )
+    _, req = uc._repo.analysis_calls[-1]
+    assert req.scope == "level>=error trace=9f2c"
+
+
 async def test_ask_unknown_provider(uc):
     with pytest.raises(ValueError):
         await uc.ask(provider_id=99, question="which pod?", context="total=1 running=1")
@@ -256,16 +269,20 @@ async def test_ask_uses_the_cluster_prompt():
         adapter = LiteLLMAIRepository(repo)
         await adapter.analyze(saved, type("R", (), {
             "question": "which pod?", "context": "total=1", "pod_ref": None, "log_lines": [],
+            "scope": "",
         })())
         await adapter.analyze(saved, type("R", (), {
             "question": "why?", "context": "",
             "pod_ref": ResourceRef(cluster="", namespace="ns", kind="Pod", name="p"),
-            "log_lines": ["x"],
+            "log_lines": ["x"], "scope": "level>=error",
         })())
 
     assert captured[0]["messages"][0]["content"] == ASK_SYSTEM_PROMPT
     assert "total=1" in captured[0]["messages"][1]["content"]
     assert captured[1]["messages"][0]["content"] == SYSTEM_PROMPT
+    # The scope travels into the prompt head: the model must know these are
+    # filtered lines, not the whole log.
+    assert "# Scope: level>=error" in captured[1]["messages"][1]["content"]
 
 
 async def test_an_edit_that_carries_the_masked_key_keeps_the_stored_one():

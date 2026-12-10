@@ -211,10 +211,10 @@ export const aiApi = {
   },
   analyze: (cluster: string | null, namespace: string, name: string,
              providerId: number, logLines: string[], question: string,
-             signal?: AbortSignal) =>
+             scope: string, signal?: AbortSignal) =>
     http.post<AIAnalyzeOut>(
       `/ai/analyze/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`,
-      { provider_id: providerId, question, log_lines: logLines },
+      { provider_id: providerId, question, log_lines: logLines, scope: scope || undefined },
       { params: { context: cluster || undefined }, timeout: 90_000, signal },
     ).then((r) => r.data),
 }

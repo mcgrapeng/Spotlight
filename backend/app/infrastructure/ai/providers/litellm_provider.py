@@ -165,7 +165,7 @@ class LiteLLMAIRepository(AIRepositoryPort):
             ]
         return [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": build_user_prompt(req.question, req.pod_ref, req.log_lines)},
+            {"role": "user", "content": build_user_prompt(req.question, req.pod_ref, req.log_lines, req.scope)},
         ]
 
     @staticmethod
