@@ -111,11 +111,21 @@ Culprit 从容器状态、事件和重启次数里算出一个**判定**，并�
 
 ## 快速开始
 
-两个进程：FastAPI 后端和 Vue 开发服务器。
+**开发**（两个进程）：
 
 ```bash
 git clone https://github.com/mcgrapeng/Culprit.git && cd Culprit
+bash scripts/start.sh
 ```
+
+**生产**（构建后单进程）：
+
+```bash
+bash scripts/start.sh --prod
+# 打开 http://127.0.0.1:8002
+```
+
+也可以手动——先起后端，再起前端：
 
 ```bash
 # 1 · 后端
@@ -132,8 +142,8 @@ cd frontend
 pnpm install
 ```
 
-`pnpm dev` 之前，先告诉前端后端实际起在哪个端口。默认是 `8000`，对不上会
-**静默失败** —— 界面能打开，但每个请求都 404：
+默认代理端口与后端默认端口一致（`8002`）。改了后端端口的话，在 `frontend/.env`
+里告诉前端：
 
 ```bash
 # frontend/.env
@@ -222,6 +232,15 @@ UI 动作，不重启、不重建。API key 落库前加密；主密钥来自 `S
 - **问** —— 集群级问题，用一份紧凑的集群快照回答。发送之前面板会把快照给你看。
 - **分析** —— 某个 Pod 最近 100 / 200 / 500 行日志。发多少由你选；面板会说清这是
   多少行、多少字符，以及它们要去哪里。
+
+**分析的范围由你决定**：默认是面板打开时的过滤后视图，之后你在日志面板里改过滤
+（级别 / 容器 / trace / 时间窗口），片段跟着变；选中几行就只分析那几行；
+问题框留空则默认分析根因，也可以自己写「只看 17:42 前后那段 OOMKilled」。
+
+事件页签有独立的「问 AI：这些事件」入口：事件原文（reason / message / 次数 / 时间）
+作为上下文发给模型，与集群快照不混。
+
+分析是流式的：答案边写边出，超时或断网时已经写出的部分不会丢。
 
 ```
 ▸ AI · claude-3-5-sonnet · 1.42s · tokens 412 in / 286 out
@@ -398,7 +417,8 @@ Culprit 自己的库。
 <details>
 <summary><b>有 Docker 镜像吗？</b></summary>
 
-暂时没有 —— Helm chart 和单二进制模式在路线图下一项。目前请直接跑那两个进程，
+暂时没有 —— Helm chart 和单二进制模式在路线图下一项。构建前端后跑单进程即可：
+`bash scripts/start.sh --prod`（或 `frontend/dist` 存在时 `python -m app.server`）。
 见[快速开始](#快速开始)。
 
 </details>

@@ -121,11 +121,21 @@ at production at 3 a.m.
 
 ## Quick start
 
-Two processes: a FastAPI backend and a Vue dev server.
+**Development** (two processes):
 
 ```bash
 git clone https://github.com/mcgrapeng/Culprit.git && cd Culprit
+bash scripts/start.sh
 ```
+
+**Production** (one process, after a frontend build):
+
+```bash
+bash scripts/start.sh --prod
+# Open http://127.0.0.1:8002
+```
+
+Or by hand — backend first, frontend second:
 
 ```bash
 # 1 · backend
@@ -142,9 +152,8 @@ cd frontend
 pnpm install
 ```
 
-Before `pnpm dev`, point the frontend at the port you actually started the
-backend on. The default is `8000`, and a mismatch fails silently — the UI
-loads and every request 404s:
+The default proxy target matches the backend's default port (`8002`). If you
+changed the backend port, tell the frontend in `frontend/.env`:
 
 ```bash
 # frontend/.env
@@ -262,6 +271,18 @@ one panel:
 
 - **Ask** — a cluster-level question, answered from a compact snapshot of the cluster. The panel shows you the snapshot before it sends it.
 - **Analyze** — a pod's last 100 / 200 / 500 log lines. You choose how much to send; the panel says how many lines and characters that is, and where they are going.
+
+**You decide what the analysis sees.** By default it is the filtered view you opened
+it with; as you refine filters (level / container / trace / time window) the excerpt
+follows. Select lines and it is only those lines. Leave the question empty for the
+default root-cause pass, or ask about a time window, one error, one trace.
+
+The events tab has its own **Ask AI about these events** entry: the event stream
+(reason / message / count / time) is sent as context, never mixed with the cluster
+snapshot.
+
+Analysis streams: the answer appears as it is written, and what was already written
+survives a timeout or a dropped connection.
 
 ```
 ▸ AI · claude-3-5-sonnet · 1.42s · tokens 412 in / 286 out
@@ -448,7 +469,8 @@ API. Favourites are written to Culprit's own database.
 <summary><b>Is there a Docker image?</b></summary>
 
 Not yet — Helm chart and single-binary mode are next on the roadmap. Run the
-two processes directly for now; see [Quick start](#quick-start).
+single process directly after a frontend build: `bash scripts/start.sh --prod`
+(or `python -m app.server` once `frontend/dist` exists). See [Quick start](#quick-start).
 
 </details>
 
