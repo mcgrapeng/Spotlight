@@ -243,6 +243,11 @@ login form adapts to the plugin's `form_fields()`. `acquire()` returns the
 kubeconfig to write into the session's private directory — per-session
 isolation, client pooling and cleanup are already handled.
 
+Or ship it as a pip package without touching this repo: declare an entry point
+in group `culprit.auth` and the plugin is discovered automatically. See
+`docs/plugin-auth.md` for the contract, error-code table and a worked
+example (`backend/examples/auth_plugin_example.py`).
+
 </details>
 
 ## AI, end to end

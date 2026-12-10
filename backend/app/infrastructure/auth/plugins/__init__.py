@@ -15,8 +15,33 @@ REGISTRY: dict[str, type] = {
 }
 
 
+def _discover_entry_points() -> dict[str, type]:
+    """第三方插件：`pip install culprit-my-plugin`，不改主仓库一行。
+
+    entry point 组 `culprit.auth`：包里声明 `id = class`。内置插件优先于同名
+    第三方 —— 内置的是产品契约，第三方不能悄悄顶掉它。发现失败只记 warning，
+    不让「某个包坏了」拖住整个登录。
+    """
+    from importlib.metadata import entry_points
+
+    from app.infrastructure.logging import get_logger
+    log = get_logger("auth.plugins")
+    found: dict[str, type] = {}
+    try:
+        eps = entry_points(group="culprit.auth")
+    except Exception:  # noqa: BLE001 — 发现层不能拖垮登录
+        log.warning("auth.plugins.discovery_failed")
+        return found
+    for ep in eps:
+        try:
+            found[ep.name] = ep.load()
+        except Exception:  # noqa: BLE001
+            log.warning("auth.plugin.load_failed", name=ep.name)
+    return found
+
+
 def create_plugin(provider_id: str) -> AuthPlugin:
-    cls = REGISTRY.get(provider_id)
+    cls = REGISTRY.get(provider_id) or _discover_entry_points().get(provider_id)
     if cls is None:
         raise ValueError(f"unknown auth provider: {provider_id!r}")
     return cls()
