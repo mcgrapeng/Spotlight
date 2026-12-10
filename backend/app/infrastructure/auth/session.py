@@ -42,6 +42,17 @@ class Session:
 # 不同进程会被当成「未登录」。真要多 worker 时挪进 SQLite（数据已经在那儿）。
 _sessions: dict[str, Session] = {}
 
+# 会话被丢弃时的收尾钩子（过期 / 吊销 / 淘汰 / 停机清孤儿，全部走
+# _drop_locked）。登录插件在这里登记**长驻资源**的清理：SSH 隧道活在会话的
+# 生命周期里，而 session.py 不知道插件的存在 —— 插件知道 session，方向只
+# 有一边，所以登记动作由插件发起。
+_EVICT_HOOKS: list = []  # list[Callable[[Path], None]]
+
+
+def on_evict(fn) -> None:
+    """Register a callable run with the session dir whenever a session dies."""
+    _EVICT_HOOKS.append(fn)
+
 
 def create_session(provider_id: str, identity: Identity, ttl_seconds: int) -> Session:
     SESSIONS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -144,4 +155,9 @@ def dev_session() -> Session:
 def _drop_locked(token: str, *, delete_dir: bool) -> None:
     s = _sessions.pop(token, None)
     if s is not None and delete_dir:
+        for fn in _EVICT_HOOKS:
+            try:
+                fn(s.dir)
+            except Exception:  # noqa: BLE001 — 清理钩子不许把删除本身炸掉
+                pass
         shutil.rmtree(s.dir, ignore_errors=True)

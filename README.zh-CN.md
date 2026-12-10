@@ -103,7 +103,7 @@ Culprit 从容器状态、事件和重启次数里算出一个**判定**，并�
 
 **运维**
 
-- **鉴权可插拔** —— 开放模式 · 共享令牌 · Teleport `tsh` · 自带 kubeconfig · 你自己写一个插件，一个文件的事。
+- **鉴权可插拔** —— 开放模式 · 共享令牌 · Teleport `tsh` · 自带 kubeconfig · 堡垒机（SSH 隧道）· 你自己写一个插件，一个文件的事。
 - **内置三个角色** —— `admin` / `user` / `viewer`。`viewer` 故意不含 `pods.logs`：日志内容是集群读取里敏感的那一半。
 - **端到端类型安全** —— Pydantic v2 → OpenAPI → `openapi-typescript`。改了路由却没重新生成类型，CI 会失败。
 - **无障碍是闸门，不是意愿** —— axe-core 扫 7 个页面 × 明暗双主题 × 桌面与移动；任何 `critical` 或 `serious` 违规让构建失败。
@@ -183,7 +183,7 @@ TRUSTED_PROXY_IPS=10.0.0.0/8,192.168.0.0/16
 
 ### 鉴权
 
-四选一，全部真实可用。
+五选一，全部真实可用。
 
 | 模式 | 设什么 | 意味着什么 |
 |---|---|---|
@@ -191,6 +191,12 @@ TRUSTED_PROXY_IPS=10.0.0.0/8,192.168.0.0/16
 | **共享令牌** | `API_TOKEN` | 调用方带 `Authorization: Bearer <token>`。只决定谁能进来，不决定能看到什么。 |
 | **Teleport** | `TELEPORT_PROXY` + `TELEPORT_AUTH` + `AUTH_PROVIDER=teleport` | 每个浏览器会话有独立的 `tsh login` 状态和 kubeconfig，真正的按人 RBAC。 |
 | **自带凭据** | `AUTH_PROVIDER=credentials` | 用户粘贴自己的 kubeconfig，或填 API Server + 令牌 / 账号密码。按会话隔离，不进日志，绝不回退到运维自己的 kubeconfig。 |
+| **堡垒机（SSH 隧道）** | `AUTH_PROVIDER=ssh_tunnel` | 用户用 SSH 登你的跳板机（私钥或密码，任意 SSH 服务都行，含 JumpServer）；目标 API Server 按会话转发到本机端口，kubeconfig 指向那里。主机密钥默认必须校验。 |
+
+堡垒机模式基于开源 [asyncssh](https://github.com/ronf/asyncssh)：每个浏览器会话一条
+SSH 本地端口转发，会话死（过期 / 登出 / 重启）即断。隧道只通网络，K8s 认证
+仍走用户的令牌；到 API Server 的 TLS 按目标主机名校验（`tls-server-name`），
+降级需显式勾选。
 
 模式 1 和 2 共用同一个 K8s 身份。需要「每位工程师只看到自己 RBAC 范围内」的
 话，用 Teleport 或 credentials 插件。

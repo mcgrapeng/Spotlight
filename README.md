@@ -113,7 +113,7 @@ at production at 3 a.m.
 
 **Running it**
 
-- **Pluggable auth** — open mode · shared token · Teleport `tsh` · bring-your-own-kubeconfig · your own plugin in one file.
+- **Pluggable auth** — open mode · shared token · Teleport `tsh` · bring-your-own-kubeconfig · bastion via SSH tunnel · your own plugin in one file.
 - **Three built-in roles** — `admin` / `user` / `viewer`. `viewer` deliberately has no `pods.logs`: log content is the sensitive half of a cluster read.
 - **Type-safe end to end** — Pydantic v2 → OpenAPI → `openapi-typescript`. A route change without regenerated types fails CI.
 - **Accessible by gate, not by intention** — axe-core scans 7 pages × light/dark × desktop/mobile; any `critical` or `serious` violation fails the build.
@@ -199,7 +199,7 @@ Never use `*` or an internet-facing range: any client could then forge
 
 ### Authentication
 
-Pick one. All four are real and supported.
+Pick one. All five are real and supported.
 
 | Mode | Set | What it means |
 |---|---|---|
@@ -207,9 +207,27 @@ Pick one. All four are real and supported.
 | **Shared token** | `API_TOKEN` | Callers send `Authorization: Bearer <token>`. Decides who may enter, not what they may see. |
 | **Teleport** | `TELEPORT_PROXY` + `TELEPORT_AUTH` + `AUTH_PROVIDER=teleport` | Each browser session gets its own `tsh login` state and kubeconfig. Real per-user RBAC. |
 | **Bring your own** | `AUTH_PROVIDER=credentials` | The user pastes a kubeconfig, or an API server plus a token or account/password. Per-session, never logged, never falls back to the operator's own kubeconfig. |
+| **Bastion / SSH tunnel** | `AUTH_PROVIDER=ssh_tunnel` | The user logs into your jump host over SSH (key or password, any SSH server — JumpServer included); the target API server is forwarded to a local port per session and the kubeconfig points there. Host keys are verified unless the user explicitly opts out. |
 
 Modes 1 and 2 share one Kubernetes identity. If you need each engineer to see
 only their own RBAC scope, use Teleport or the credentials plugin.
+
+<details>
+<summary>Bastion mode, in detail</summary>
+
+Built on [asyncssh](https://github.com/ronf/asyncssh): one SSH local port
+forward per browser session, torn down when the session dies (expiry,
+logout, restart). The form takes the bastion host/user plus a key **or**
+password, a `known_hosts` line (`ssh-keyscan <host>` prints one) — or an
+explicit "skip host key check" checkbox, because an unverified bastion is
+an unverified cluster — and the target API server with its bearer token.
+
+The tunnel opens the network path only; Kubernetes authentication is still
+yours (the bearer token). TLS to the API server stays verified against the
+target's real hostname (`tls-server-name`); downgrading that is a separate
+opt-in, since the SSH tunnel already encrypts the hop.
+
+</details>
 
 <details>
 <summary>Writing your own auth plugin</summary>

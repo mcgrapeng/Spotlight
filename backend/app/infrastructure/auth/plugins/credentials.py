@@ -83,9 +83,17 @@ def _validate_server(raw: str) -> str:
 
 def _synth_kubeconfig(
     server: str, *, token: str, user: str, password: str, insecure: bool,
+    tls_server_name: str = "", context_name: str = "",
 ) -> tuple[bytes, str]:
-    """A one-context kubeconfig for the API-Server forms."""
-    name = _context_name(urlparse(server).netloc)
+    """A one-context kubeconfig for the API-Server forms.
+
+    `tls_server_name` keeps certificate verification honest when the
+    connection lands somewhere other than the URL host (the SSH tunnel's
+    127.0.0.1): the client verifies the cert against the real name.
+    `context_name` names the context after the thing the reader thinks in
+    (the target cluster) when the server URL is machinery like 127.0.0.1.
+    """
+    name = context_name or _context_name(urlparse(server).netloc)
     cluster, user_name = "culprit-credentials", "culprit-credentials"
     lines = [
         "apiVersion: v1",
@@ -96,6 +104,8 @@ def _synth_kubeconfig(
     ]
     if insecure:
         lines.append("    insecure-skip-tls-verify: true")
+    elif tls_server_name:
+        lines.append(f"    tls-server-name: {_yaml_scalar(tls_server_name)}")
     lines += [f"  name: {cluster}", "users:", f"- name: {user_name}", "  user:"]
     if token:
         lines.append(f"    token: {_yaml_scalar(token)}")

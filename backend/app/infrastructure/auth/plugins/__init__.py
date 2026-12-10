@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from app.infrastructure.auth.plugins.base import AuthPlugin
 from app.infrastructure.auth.plugins.credentials import CredentialsPlugin
+from app.infrastructure.auth.plugins.ssh_tunnel import SshTunnelPlugin
 from app.infrastructure.auth.plugins.teleport import TeleportPlugin
 from app.infrastructure.auth.plugins.token import TokenPlugin
 
@@ -10,6 +11,7 @@ REGISTRY: dict[str, type] = {
     "token": TokenPlugin,
     "teleport": TeleportPlugin,
     "credentials": CredentialsPlugin,
+    "ssh_tunnel": SshTunnelPlugin,
 }
 
 
