@@ -1,6 +1,6 @@
 {
   "name": "culprit",
-  "version": "2.4.0",
+  "version": "3.0.0",
   "description": "Culprit — A Kubernetes dashboard that names the culprit.",
   "private": true,
   "type": "module",

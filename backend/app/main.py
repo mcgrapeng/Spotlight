@@ -132,7 +132,7 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title=_settings.app_name,
-        version="2.4.0",
+        version="3.0.0",
         description="Clean Architecture K8s viewer + AI log analysis (via LiteLLM).",
         lifespan=lifespan,
     )
