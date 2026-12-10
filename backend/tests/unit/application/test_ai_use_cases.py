@@ -125,10 +125,27 @@ async def test_analyze_bounds_input(uc):
     await uc.analyze_logs(
         saved.id,
         ResourceRef(cluster="", namespace="n", kind="Pod", name="p"),
-        ["l"] * 500, "?",
+        ["l"] * 800, "?",
     )
     _, req = uc._repo.analysis_calls[-1]
-    assert len(req.log_lines) == 200
+    # The largest UI preset is 500 lines; more than that is cut from the
+    # front (oldest first), never silently halved.
+    assert len(req.log_lines) == 500
+
+
+async def test_analyze_keeps_the_largest_ui_preset(uc):
+    saved = await uc.upsert_provider(AIProviderConfig(
+        id=None, name="x", provider="openai", model="m", api_key="k",
+    ))
+    await uc.analyze_logs(
+        saved.id,
+        ResourceRef(cluster="", namespace="n", kind="Pod", name="p"),
+        [f"l{i}" for i in range(500)], "?",
+    )
+    _, req = uc._repo.analysis_calls[-1]
+    # 500 is what the panel offers; sending 500 must arrive as 500.
+    assert len(req.log_lines) == 500
+    assert req.log_lines[0] == "l0"
 
 
 async def test_ask_unknown_provider(uc):

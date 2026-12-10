@@ -517,7 +517,7 @@ async function runRequest(): Promise<void> {
         ai.pod.name,
         p.id,
         logExcerpt.value.text.split('\n'),
-        t('ai.analyzePrompt'),
+        question.value.trim() || t('ai.analyzePrompt'),
         controller.signal,
       )
       if (mine !== answerSeq) return
@@ -838,6 +838,26 @@ const citedExcerpt = computed<string>(() => {
               </div>
             </div>
             <pre class="text-xs font-mono bg-muted p-3 rounded-md overflow-auto max-h-[240px] whitespace-pre-wrap">{{ logExcerpt.text }}</pre>
+          </div>
+          <!--
+            分析什么 —— 读者也可以自己定。
+            默认问题（根因/异常/建议）只是 placeholder：时间段、级别、
+            trace 这些“分析任意片段”的另一半，最快就是先用问题表达
+            （“只看 17:42 前后那段 OOMKilled”）。留空提交 = 默认分析。
+          -->
+          <div>
+            <label for="ai-analyze-question" class="text-xs font-semibold text-muted-foreground mb-2 block label-caps">
+              {{ t('ai.askQuestionLabel') }}
+            </label>
+            <Textarea
+              id="ai-analyze-question"
+              v-model="question"
+              :rows="3"
+              :placeholder="t('ai.analyzePrompt')"
+              :aria-label="t('ai.askQuestionLabel')"
+              @keydown="onQuestionKeydown"
+            />
+            <p class="mt-1 text-xs text-muted-foreground">{{ t('ai.analyzeQuestionHint') }}</p>
           </div>
         </template>
 

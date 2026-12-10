@@ -101,7 +101,12 @@ class AIUseCases:
         if not cfg.enabled:
             raise ValueError(f"ai provider {cfg.name} is disabled")
 
-        bounded = log_lines[-200:]
+        # The UI lets the reader choose how much to send (100 / 200 / 500
+        # lines). This bound used to be 200 while the panel advertised 500 —
+        # picking 500 silently sent 200, contradicting the product promise
+        # that the reader decides what leaves their machine. Keep the largest
+        # preset; the DTO's 2000-line ceiling still guards the transport.
+        bounded = log_lines[-500:]
         req = AIAnalysisRequest(
             provider_id=provider_id, pod_ref=ref, log_lines=bounded, question=question,
         )

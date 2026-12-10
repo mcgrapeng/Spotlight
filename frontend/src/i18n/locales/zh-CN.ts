@@ -588,6 +588,7 @@ export default {
     // 会重新抓），不说清的话读者会把它当成对当前问题的回答。
     restoredAnswer: '这是上一次提问的答案，重开面板时保留下来的。上下文可能已经变了。',
     analyzePrompt: '请分析这些日志的根因、异常点和建议',
+    analyzeQuestionHint: '留空则默认分析根因、异常点与建议。也可以就这些行提问——某个时间段、某个错误、某个 trace。',
     analyzeFailed: '分析失败',
     noProvider: '请先在「AI 设置」中配置并启用一个模型',
     askTimeout: '请求超时，模型没有在时限内返回',
