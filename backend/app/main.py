@@ -200,6 +200,11 @@ def create_app() -> FastAPI:
     def healthz():
         return {"status": "ok"}
 
+    # 构建产物存在时单进程托管：一个端口、一个源，开发形态不变（dist 不在
+    # 时这里什么都不挂）。
+    from app.infrastructure.web.spa import mount_frontend
+    mount_frontend(app)
+
     return app
 
 

@@ -17,7 +17,10 @@ from threading import Lock
 from app.infrastructure.auth.plugins.base import Identity
 
 COOKIE_NAME = "culprit_session"
-SESSIONS_ROOT = Path("./data/sessions")
+# 会话目录必须锚在包根（…/backend/data/sessions），不能随 CWD 漂移：从仓库根
+# 起 `python -m app.server` 会把真实 kubeconfig 落到 ./data 而不是 backend/data，
+# 备份和权限口径都得跟着变。
+SESSIONS_ROOT = Path(__file__).resolve().parents[2] / "data" / "sessions"
 MAX_SESSIONS = 256
 DEV_TOKEN = "dev"
 

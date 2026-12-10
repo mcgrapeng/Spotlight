@@ -4,7 +4,7 @@ import { fileURLToPath, URL } from 'node:url'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const apiTarget = env.VITE_API_PROXY || 'http://127.0.0.1:8000'
+  const apiTarget = env.VITE_API_PROXY || 'http://127.0.0.1:8002'
   // Same proxy for `vite dev` and `vite preview`. Without it on preview, the
   // preview server serves the built SPA but nothing answers its `/api`
   // requests — so every e2e had to mock the API, which is exactly why the

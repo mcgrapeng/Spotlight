@@ -1,5 +1,6 @@
 """Application settings (pydantic-settings)."""
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -72,7 +73,7 @@ class Settings(BaseSettings):
     admin_users: str = ""
 
     # Database
-    database_url: str = "sqlite+aiosqlite:///./data/app.db"
+    database_url: str = f"sqlite+aiosqlite:///{Path(__file__).resolve().parents[2] / 'data' / 'app.db'}"
     # 逗号分隔的允许来源。留空 = 只答同源请求：前端走 vite 代理
     # （相对路径 /api/v1），浏览器只看到一个源，本来就不需要 CORS。
     # 前端部署在别的源上时才需要显式设置。
