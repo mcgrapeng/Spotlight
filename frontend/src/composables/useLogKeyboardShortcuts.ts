@@ -12,6 +12,8 @@ export interface LogShortcutHandlers {
   clear?: () => void
   /** 'g' / 'G' — jump to next / prev error-or-warn line. */
   jumpError?: (dir: 1 | -1) => void
+  /** 'n' / 'N' — jump to next / prev search hit. */
+  jumpHit?: (dir: 1 | -1) => void
   /** 'j' / 'k' — vim-style next/prev line in displayedLines. */
   jumpLine?: (dir: 1 | -1) => void
   /** '?' — toggle shortcut help popover. */
@@ -106,7 +108,7 @@ export function useLogKeyboardShortcuts(
     // 长按会重复触发。p/e/c/?/g/G 是「按一次做一件事」：按住不放会连发
     // （清空日志连发两次、帮助面板闪一下）。j/k 是 vim 式的逐行移动，
     // 重复正是想要的。
-    if (e.repeat && e.key !== 'j' && e.key !== 'k') return
+    if (e.repeat && e.key !== 'j' && e.key !== 'k' && e.key !== 'n' && e.key !== 'N') return
 
     switch (e.key) {
       case 'f':
@@ -133,6 +135,14 @@ export function useLogKeyboardShortcuts(
       case 'G':
         e.preventDefault()
         handlers.jumpError?.(-1)
+        return
+      case 'n':
+        e.preventDefault()
+        handlers.jumpHit?.(1)
+        return
+      case 'N':
+        e.preventDefault()
+        handlers.jumpHit?.(-1)
         return
       case 'j':
         e.preventDefault()

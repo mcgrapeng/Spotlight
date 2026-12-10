@@ -1752,6 +1752,59 @@ function clearAll() {
   emit('clear')
 }
 
+// === 命中计数与逐命中跳转（n / N） ===
+//
+// 高亮只解决「看到」；十几处命中要能「走完」。命中 = 屏幕上会被高亮的行
+//（内容命中查询的文本条件）。n 下一处、N 上一处，到头环绕；第一次按从视口
+// 当前位置就近走，不把正在读中间的人扔回第一行。
+//
+// 当前命中不占「一屏一个最亮」（那是「下一个错误」光标的专属语义）——
+// 落点用 flashFocus 的瞬时反馈，计数器说清 n/N。
+const hitIndex = ref(-1)
+
+const hitTargets = computed<Array<{ groupIdx: number; lineIdx: number }>>(() => {
+  const { terms, legacy } = parseLogQuery(appliedSearch.value)
+  const o: MatchOptions = { caseSensitive: caseSensitive.value, regex: regexMode.value }
+  const checks = legacy !== null
+    ? [compileText(legacy, o)]
+    : terms.flatMap((t) => (!t.exclude && t.field === 'text' ? [compileText(t.value, o)] : []))
+  if (!checks.length) return []
+  const out: Array<{ groupIdx: number; lineIdx: number }> = []
+  groups.value.forEach((g, gi) => {
+    g.lines.forEach((l, li) => {
+      if (checks.some((re) => re.test(l.raw.content))) out.push({ groupIdx: gi, lineIdx: li })
+    })
+  })
+  return out
+})
+
+// 查询变了，旧的「第 n 处」没有意义。
+watch([appliedSearch, caseSensitive, regexMode], () => {
+  hitIndex.value = -1
+})
+
+function jumpToHit(dir: 1 | -1): void {
+  const targets = hitTargets.value
+  if (!targets.length) return
+  let idx: number
+  if (hitIndex.value >= 0) {
+    idx = (hitIndex.value + dir + targets.length) % targets.length
+  } else {
+    const el = scrollEl.value
+    const cur = el ? indexAt(el.scrollTop) : 0
+    idx = -1
+    if (dir === 1) {
+      for (let i = 0; i < targets.length; i++) if (targets[i]!.groupIdx >= cur) { idx = i; break }
+    } else {
+      for (let i = targets.length - 1; i >= 0; i--) if (targets[i]!.groupIdx <= cur) { idx = i; break }
+    }
+    if (idx < 0) idx = dir === 1 ? 0 : targets.length - 1
+  }
+  hitIndex.value = idx
+  const t = targets[idx]!
+  revealGroup(groups.value[t.groupIdx]!, t.groupIdx, t.lineIdx)
+}
+
 useLogKeyboardShortcuts(
   {
     focusSearch: focusSearchInput,
@@ -1762,6 +1815,7 @@ useLogKeyboardShortcuts(
     // destroyed the screen without the confirmation the mouse path requires.
     clear: requestClear,
     jumpError: jumpToError,
+    jumpHit: jumpToHit,
     jumpLine,
     toggleHelp: () => { helpOpen.value = !helpOpen.value },
   },
@@ -2600,6 +2654,7 @@ const helpRows = computed(() => [
   { key: 'p', label: t('log.help.pause') },
   { key: 'c', label: t('log.help.clear') },
   { key: 'g / G', label: t('log.help.jumpError') },
+  { key: 'n / N', label: t('log.help.jumpHit') },
   { key: 'j / k', label: t('log.help.scroll') },
   { key: '?', label: t('log.help.toggle') },
 ])
@@ -2827,6 +2882,39 @@ const helpRows = computed(() => [
         class="text-xs text-warning shrink-0 whitespace-nowrap"
         role="status"
       >{{ t('log.invalidRegex') }}</span>
+      <!--
+        命中计数 n/N + 逐命中跳转。高亮只解决「看到」，十几处命中要能
+        「走完」。计数常驻在搜索框旁 —— 「共几处、走到第几处」是搜完之后
+        最先要回答的问题。
+      -->
+      <div
+        v-if="hitTargets.length"
+        class="inline-flex items-center gap-0.5 shrink-0"
+        role="status"
+        :aria-label="t('log.hitCounter', { n: hitIndex >= 0 ? hitIndex + 1 : 0, total: hitTargets.length })"
+      >
+        <button
+          type="button"
+          :title="t('log.hitPrev')"
+          :aria-label="t('log.hitPrev')"
+          class="inline-flex items-center justify-center min-h-6 min-w-6 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-target-y"
+          @click="jumpToHit(-1)"
+        >
+          <ChevronUp :size="12" :stroke-width="2" />
+        </button>
+        <span class="text-xs tabular-nums text-muted-foreground min-w-[2.75rem] text-center">
+          {{ (hitIndex >= 0 ? hitIndex + 1 : '–') }}/{{ hitTargets.length }}
+        </span>
+        <button
+          type="button"
+          :title="t('log.hitNext')"
+          :aria-label="t('log.hitNext')"
+          class="inline-flex items-center justify-center min-h-6 min-w-6 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-target-y"
+          @click="jumpToHit(1)"
+        >
+          <ChevronDown :size="12" :stroke-width="2" />
+        </button>
+      </div>
       <button
         v-if="traceFilterActive"
         type="button"
@@ -3340,6 +3428,7 @@ const helpRows = computed(() => [
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
                 group.key === citedKey && 'cite-row',
+                isSelected(group) && 'sel-row',
                 focusing && group.key !== focusKey && 'opacity-50',
               )"
               v-memo="[group.lines.length, group.expanded, group.lines[0].raw.content, group.lines[0].traceId, wrapMode, locale, arrivalFlashClass(group), livePulse, focusKey, focusing, citedKey, selectedLines]"
