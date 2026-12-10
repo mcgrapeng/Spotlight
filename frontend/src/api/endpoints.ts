@@ -217,4 +217,50 @@ export const aiApi = {
       { provider_id: providerId, question, log_lines: logLines, scope: scope || undefined },
       { params: { context: cluster || undefined }, timeout: 90_000, signal },
     ).then((r) => r.data),
+  /**
+   * The same analysis, delivered token by token.
+   *
+   * Streaming is not for the looks: a 500-line analysis regularly runs past
+   * the backend's hard timeout, and a whole-JSON answer means the reader
+   * loses everything the model already wrote. Mirrors `askStream` —
+   * `fetch` rather than `EventSource` because the request carries a body.
+   */
+  analyzeStream: async (
+    cluster: string | null, namespace: string, name: string,
+    providerId: number, logLines: string[], question: string, scope: string,
+    onDelta: (text: string) => void,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const resp = await fetch(
+      `/api/v1/ai/analyze/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/stream`
+        + `?context=${encodeURIComponent(cluster || '')}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ provider_id: providerId, question, log_lines: logLines, scope: scope || undefined }),
+        signal,
+      },
+    )
+    if (!resp.ok) {
+      if (resp.status === 401) {
+        const { useAuthStore } = await import('@/stores/auth')
+        useAuthStore().requireLogin()
+      }
+      const body = await resp.json().catch(() => null)
+      // 同 askStream：抛成 axios 的形状，readApiError 才读得出权限名与人话。
+      throw Object.assign(new Error(`HTTP ${resp.status}`), {
+        response: { status: resp.status, data: body },
+      })
+    }
+    for await (const frame of readSSE(resp)) {
+      if (frame.event === 'delta') {
+        const { text } = JSON.parse(frame.data) as { text: string }
+        if (text) onDelta(text)
+      } else if (frame.event === 'error') {
+        const { detail } = JSON.parse(frame.data) as { detail: string }
+        throw new Error(detail)
+      }
+    }
+  },
 }

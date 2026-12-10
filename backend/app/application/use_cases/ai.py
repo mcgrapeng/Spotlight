@@ -106,7 +106,7 @@ class AIUseCases:
         # picking 500 silently sent 200, contradicting the product promise
         # that the reader decides what leaves their machine. Keep the largest
         # preset; the DTO's 2000-line ceiling still guards the transport.
-        bounded = log_lines[-500:]
+        bounded = self._bounded(log_lines)
         req = AIAnalysisRequest(
             provider_id=provider_id, pod_ref=ref, log_lines=bounded,
             question=question, scope=scope,
@@ -119,6 +119,33 @@ class AIUseCases:
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,
         )
+
+    @staticmethod
+    def _bounded(log_lines: list[str]) -> list[str]:
+        return log_lines[-500:]
+
+    async def check_analyze(self, provider_id: int) -> AIProviderConfig:
+        """Validate the provider BEFORE the stream starts (mirror of check_ask)."""
+        return await self._require_enabled_provider(provider_id)
+
+    async def analyze_stream(
+        self, provider_id: int, ref: ResourceRef,
+        log_lines: list[str], question: str, scope: str = "",
+    ) -> AsyncIterator[str]:
+        """The same analysis as `analyze_logs`, yielding text as it arrives.
+
+        Streaming is not for the looks: a 500-line analysis regularly runs
+        past the provider's hard timeout, and a whole-JSON answer means a
+        timeout loses everything the model already wrote. Streamed, the
+        reader keeps the written part.
+        """
+        cfg = await self._require_enabled_provider(provider_id)
+        req = AIAnalysisRequest(
+            provider_id=provider_id, pod_ref=ref, log_lines=self._bounded(log_lines),
+            question=question, scope=scope,
+        )
+        async for text in self._repo.stream_analyze(cfg, req):
+            yield text
 
     async def ask(
         self, provider_id: int, question: str, context: str,

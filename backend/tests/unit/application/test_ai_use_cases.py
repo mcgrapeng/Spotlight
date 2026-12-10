@@ -234,6 +234,48 @@ async def test_ask_stream_rejects_a_disabled_provider(uc):
             pass
 
 
+async def test_analyze_stream_yields_the_answer_in_pieces(uc):
+    saved = await uc.upsert_provider(AIProviderConfig(
+        id=None, name="OpenAI", provider="openai", model="gpt-4o-mini", api_key="k",
+    ))
+    pieces = []
+    async for text in uc.analyze_stream(
+        saved.id,
+        ResourceRef(cluster="", namespace="n", kind="Pod", name="p"),
+        ["l"] * 600, "why?", scope="level>=error",
+    ):
+        pieces.append(text)
+    assert "".join(pieces) == "mock answer streamed"
+    _, req = uc._repo.analysis_calls[-1]
+    # 流式与非流式同一个契约：同样的行数上限、同样的范围声明。
+    assert len(req.log_lines) == 500
+    assert req.scope == "level>=error"
+    assert req.question == "why?"
+
+
+async def test_analyze_stream_rejects_a_disabled_provider(uc):
+    saved = await uc.upsert_provider(AIProviderConfig(
+        id=None, name="x", provider="openai", model="m", api_key="k", enabled=False,
+    ))
+    with pytest.raises(ValueError):
+        async for _ in uc.analyze_stream(
+            saved.id,
+            ResourceRef(cluster="", namespace="n", kind="Pod", name="p"),
+            ["l"], "?",
+        ):
+            pass
+
+
+async def test_check_analyze_preflights_the_provider(uc):
+    saved = await uc.upsert_provider(AIProviderConfig(
+        id=None, name="x", provider="openai", model="m", api_key="k",
+    ))
+    cfg = await uc.check_analyze(saved.id)
+    assert cfg.id == saved.id
+    with pytest.raises(ValueError):
+        await uc.check_analyze(99)
+
+
 async def test_ask_uses_the_cluster_prompt():
     """A context switches the adapter to the cluster prompt, not the log one."""
     import sys

@@ -320,3 +320,64 @@ async def analyze_logs(
         answer=result.answer, model=result.model, latency_ms=result.latency_ms,
         input_tokens=result.input_tokens, output_tokens=result.output_tokens,
     )
+
+
+@router.post(
+    "/ai/analyze/{namespace}/{name}/stream",
+    summary="Analyze pod logs with the configured LLM, streaming the answer",
+    dependencies=[
+        Depends(require_permission("ai.use")),
+        # 同 /ai/analyze：日志原文会发给模型，所以要读日志的权限。
+        Depends(require_permission("pods.logs")),
+        Depends(_limit_model_calls),
+    ],
+)
+async def analyze_stream(
+    namespace: str,
+    name: str,
+    payload: AIAnalyzeIn,
+    context: str | None = None,
+    uc: AIUseCases = Depends(ai_uc),
+):
+    """The same analysis as `/ai/analyze`, delivered token by token.
+
+    A 500-line analysis regularly runs past the provider's hard timeout;
+    streamed, the reader keeps what the model already wrote instead of
+    losing the whole answer. The provider is checked before the response
+    starts, so a missing or disabled provider is a 400 rather than a
+    stream that dies halfway through.
+    """
+    ref = ResourceRef(cluster=context or "", namespace=namespace, kind="Pod", name=name)
+    try:
+        await uc.check_analyze(payload.provider_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    async def event_gen() -> AsyncIterator[dict]:
+        try:
+            async for text in uc.analyze_stream(
+                payload.provider_id, ref, payload.log_lines,
+                payload.question, payload.scope,
+            ):
+                yield {"event": "delta", "data": json.dumps({"text": text}, ensure_ascii=False)}
+        except LLMTimeoutError:
+            log.error("ai.analyze.stream.timeout")
+            yield {
+                "event": "error",
+                "data": json.dumps({"detail": "模型响应超时，请稍后再试"}, ensure_ascii=False),
+            }
+        except Exception as exc:  # noqa: BLE001
+            # In-band and generic for the same reason as /ai/ask/stream: a
+            # provider exception can carry the request payload (log lines!),
+            # and the detail belongs in the server log only.
+            log.error("ai.analyze.stream.failed", error=str(exc))
+            yield {
+                "event": "error",
+                "data": json.dumps(
+                    {"detail": "模型调用失败，请检查模型地址与网络后重试（详情见服务端日志）"},
+                    ensure_ascii=False,
+                ),
+            }
+        yield {"event": "done", "data": "[DONE]"}
+
+    return EventSourceResponse(event_gen())

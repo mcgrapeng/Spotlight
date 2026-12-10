@@ -19,6 +19,7 @@ vi.mock('@/api/endpoints', () => ({
     ]),
     askStream: vi.fn(),
     analyze: vi.fn(),
+    analyzeStream: vi.fn(),
   },
   podsApi: {
     stats: vi.fn(async () => ({
@@ -211,9 +212,7 @@ describe('AIPanel 提问框', () => {
 describe('AIPanel 日志片段', () => {
   it('范围声明随请求发出，读者与模型看到同一个范围', async () => {
     const store = useAiStore()
-    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      answer: 'ok', model: 'm', latency_ms: 1,
-    })
+    ;(aiApi.analyzeStream as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
     mountPanel()
     store.openAnalyze({
       namespace: 'default', name: 'p', logContent: 'a\nb',
@@ -224,16 +223,14 @@ describe('AIPanel 日志片段', () => {
     expect(document.body.textContent).toContain('level>=error trace=9f2c')
     analyzeButton().click()
     await flushPromises()
-    const call = (aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mock.calls[0]
+    const call = (aiApi.analyzeStream as unknown as ReturnType<typeof vi.fn>).mock.calls[0]
     expect(call[5]).toBeTypeOf('string') // question（默认或自定义）
     expect(call[6]).toBe('level>=error trace=9f2c') // scope
   })
 
   it('发出去的是最近 200 行，按时间正序', async () => {
     const store = useAiStore()
-    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      answer: 'ok', model: 'm', latency_ms: 1,
-    })
+    ;(aiApi.analyzeStream as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(undefined)
     mountPanel()
     // 调用方的约定：logContent 是时间正序（最早在前）。
     const lines = Array.from({ length: 300 }, (_, i) => `line-${i}`)
@@ -244,7 +241,7 @@ describe('AIPanel 日志片段', () => {
 
     // 面板取尾部 200 行 = 最近 200 行；prompt 告诉模型 most recent last，
     // 所以顺序也必须是正序 —— 这两件事都建立在同一个约定上。
-    const sent = (aiApi.analyze as unknown as ReturnType<typeof vi.fn>)
+    const sent = (aiApi.analyzeStream as unknown as ReturnType<typeof vi.fn>)
       .mock.calls[0][4] as string[]
     expect(sent).toHaveLength(200)
     expect(sent[0]).toBe('line-100')
@@ -270,7 +267,7 @@ describe('AIPanel 在飞的请求', () => {
   it('提问中重开面板，按钮不会永久禁用', async () => {
     const store = useAiStore()
     // 永远不 resolve：loading 停在 true。
-    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+    ;(aiApi.analyzeStream as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       () => new Promise(() => {}),
     )
     mountPanel()
@@ -289,7 +286,7 @@ describe('AIPanel 在飞的请求', () => {
 
   it('「停止」掐掉请求，并且不报超时', async () => {
     const store = useAiStore()
-    ;(aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+    ;(aiApi.analyzeStream as unknown as ReturnType<typeof vi.fn>).mockImplementation(
       (...args: unknown[]) => new Promise((_resolve, reject) => {
         // 按类型找 signal，不按下标 —— 参数表每加一个字段，下标就变一次。
         const signal = args.find((a) => a instanceof AbortSignal) as AbortSignal

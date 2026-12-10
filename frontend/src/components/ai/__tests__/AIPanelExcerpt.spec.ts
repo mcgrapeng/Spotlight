@@ -29,6 +29,7 @@ vi.mock('@/api/endpoints', () => ({
     ]),
     askStream: vi.fn(),
     analyze: vi.fn(async () => ({ answer: 'ok', model: 'm', latency_ms: 1 })),
+    analyzeStream: vi.fn(async () => {}),
   },
   podsApi: {
     stats: vi.fn(async () => ({
@@ -76,7 +77,7 @@ function sizeButton(n: number): HTMLButtonElement {
 }
 
 function sentLines(): string[] {
-  return (aiApi.analyze as unknown as ReturnType<typeof vi.fn>).mock.calls[0][4] as string[]
+  return (aiApi.analyzeStream as unknown as ReturnType<typeof vi.fn>).mock.calls[0][4] as string[]
 }
 
 async function openWithLines(count = 300) {

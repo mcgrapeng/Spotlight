@@ -511,7 +511,9 @@ async function runRequest(): Promise<void> {
   const started = Date.now()
   try {
     if (ai.mode === 'analyze' && ai.pod) {
-      const out = await aiApi.analyze(
+      // 分析也流式：几百行日志的分析经常跑过 45s 的后端硬超时，整包 JSON
+      // 意味着超时即全丢；流式至少保住已写出的部分（同 ask 的理由）。
+      await aiApi.analyzeStream(
         cluster.activeCluster,
         ai.pod.namespace,
         ai.pod.name,
@@ -519,12 +521,14 @@ async function runRequest(): Promise<void> {
         logExcerpt.value.text.split('\n'),
         question.value.trim() || t('ai.analyzePrompt'),
         ai.pod.scope ?? '',
+        (text) => onDelta(text, mine),
         controller.signal,
       )
+      // 流的最后一段不能留在缓冲里等下一帧 —— 答案已经写完了。
+      flushDeltas(mine)
       if (mine !== answerSeq) return
-      result.value = out.answer
-      answerModel.value = out.model
-      elapsedMs.value = out.latency_ms
+      answerModel.value = p.model
+      elapsedMs.value = Date.now() - started
     } else {
       // Streamed: the answer is rendered as the model writes it. A cluster
       // question takes tens of seconds, and a spinner for that long is
