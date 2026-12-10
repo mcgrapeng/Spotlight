@@ -288,7 +288,10 @@ test.describe('全功能走查（真实集群）', () => {
     const classes = await page.locator('tbody tr').evaluateAll(
       (rows) => rows.map((r) => r.className || ''),
     )
-    const tinted = classes.filter((c) => c.includes('bg-warning/5') || c.includes('bg-error/5')).length
+    // 行染色的真实类名是 /10（见 PodListView 的 rowClass：error/warning 的底
+    // 色分别是 bg-error/10 / bg-warning/10，hover 是 /15）。旧的 /5 断言在
+    // 透明度上调后永远数到 0。
+    const tinted = classes.filter((c) => c.includes('bg-warning/10') || c.includes('bg-error/10')).length
     expect(tinted, '染色的行数 ≠ 这一页里需要人看一眼的 Pod 数').toBe(expectedTinted)
     // 绿色的悬停装饰也不该有：绿色是就绪信号
     expect(classes.some((c) => c.includes('bg-success')), '还有行在用绿色悬停装饰').toBe(false)
@@ -719,6 +722,11 @@ test.describe('全功能走查（真实集群）', () => {
 
   // ---------- 第四批 ----------
   test('事件页「正常 Normal」筛选的计数与真值一致', async ({ page, request }) => {
+    // 这个用例比较「后端 API 的真值」与「页面渲染的计数」。mock 配置下页面
+    // 走 page.route fixture（不是 fake apiserver 的数据），两套数据源必然
+    // 不一致 —— 它只在真实后端栈（dev 配置）上有意义。CI/mock 配置下跳过。
+    test.skip(!process.env.E2E_BASE_URL,
+      '需要真实后端栈（dev 配置）：API 真值与页面 fixture 在 mock 配置下不同源')
     await resetScope(page)
     const raw = await (await request.get('/api/v1/events?namespace=_all&limit=500')).json() as any
     const items = Array.isArray(raw) ? raw : raw.items

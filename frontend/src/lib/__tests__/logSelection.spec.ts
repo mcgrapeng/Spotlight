@@ -58,3 +58,15 @@ describe('orderSelection', () => {
     expect(orderSelection(['a', 'b'], new Set(['b', 'z', 'a']))).toEqual(['a', 'b', 'z'])
   })
 })
+
+describe('orderSelection 身份签名', () => {
+  it('computed 重新生成对象时，同一行不会被算两次', () => {
+    // 模拟 Vue computed 重新生成：ordered 与 sel 是内容相同但引用不同的对象。
+    const a = { t: '1', c: 'web', content: 'x' }
+    const a2 = { t: '1', c: 'web', content: 'x' }
+    const sel = new Set([a])
+    const idOf = (l: { t: string; c: string; content: string }) => `${l.t}|${l.c}|${l.content}`
+    const out = orderSelection([a2], sel, idOf)
+    expect(out).toHaveLength(1)
+  })
+})

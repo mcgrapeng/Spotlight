@@ -1459,10 +1459,12 @@ function onRowClick(e: MouseEvent, group: Group): void {
   if (!e.metaKey && !e.ctrlKey && !e.shiftKey) return
   e.preventDefault()
   const target = group.lines.map((l) => l.raw)
+  // 内容签名做身份：computed 会重新生成对象，引用比较认不出同一行。
+  const idOf = (l: LogLineOut) => `${l.timestamp}|${l.container}|${l.content}`
   if (e.shiftKey) {
     // 区间按显示顺序取 —— 折叠组按整组进出。
     const flat = groups.value.flatMap((g) => g.lines.map((l) => l.raw))
-    selectedLines.value = selectRange(flat, selectionAnchor.value, target)
+    selectedLines.value = selectRange(flat, selectionAnchor.value, target, idOf)
   } else {
     selectedLines.value = toggleLines(selectedLines.value, target)
     selectionAnchor.value = target
@@ -1477,7 +1479,9 @@ function clearSelection(): void {
 watch(selectedLines, (sel) => {
   // 与 update:filtered 同一顺序（最新在前）；被筛掉的选中行排在最后而不
   // 消失 —— 「已选 10 行」发出去 7 行是撒谎。
-  emit('update:selectedLines', orderSelection(displayedLines.value.map((d) => d.raw), sel))
+  // 内容签名做身份：computed 重新生成对象时，同一行不会被算两次。
+  const idOf = (l: LogLineOut) => `${l.timestamp}|${l.container}|${l.content}`
+  emit('update:selectedLines', orderSelection(displayedLines.value.map((d) => d.raw), sel, idOf))
 })
 
 watch(displayedLines, (v) => {

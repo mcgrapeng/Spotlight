@@ -132,7 +132,9 @@ export async function installApiMocks(page: Page) {
       body: JSON.stringify([
         { name: 'e1', namespace: 'default', type: 'Warning', reason: 'BackOff',
           message: 'back-off restarting failed container', involved_kind: 'Pod',
-          involved_name: 'cache-001', count: 4, first_seen: null,
+          // involved_name 必须与被查看的 Pod 一致：后端按它过滤，不一致就
+          // 没有事件，事件页签的 AI 入口不渲染。
+          involved_name: 'webapp-001', count: 4, first_seen: null,
           last_seen: '2024-01-01T00:00:05Z' },
       ]),
     }),
@@ -248,15 +250,15 @@ export async function installApiMocks(page: Page) {
     }),
   )
 
-  // ── AI analyze ──────────────────────────────────────────────────────────
+  // ── AI analyze (streamed) ───────────────────────────────────────────────
+  // analyze 现在走 SSE（analyzeStream）：mock 必须说同一种语言，否则
+  // 读不到 done 帧，loading 永远不结束（同截图流程踩过的坑）。
   await page.route(/\/api\/v1\/ai\/analyze\/.*/, (route) =>
     route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify({
-        answer: '检测到 3 次连接重试后放弃，可能存在上游服务不可用。建议增加超时与健康检查。',
-        model: 'gpt-4o-mini', latency_ms: 412,
-        input_tokens: 312, output_tokens: 84,
-      }),
+      status: 200, contentType: 'text/event-stream',
+      body:
+        'event: delta\ndata: {"text":"检测到 3 次连接重试后放弃，可能存在上游服务不可用。建议增加超时与健康检查。"}\n\n' +
+        'event: done\ndata: [DONE]\n\n',
     }),
   )
 }

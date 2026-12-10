@@ -128,6 +128,6 @@ test('navigate to Pods → Pod detail → log history loads', async ({ page }) =
     await page.goto('/events')
     await expect(page.locator('h1').first()).toContainText('事件')
     await expect(page.getByText('BackOff')).toBeVisible()
-    await expect(page.getByText('cache-001')).toBeVisible()
+    await expect(page.getByText('webapp-001')).toBeVisible()
   })
 })

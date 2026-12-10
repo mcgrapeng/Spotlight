@@ -87,7 +87,7 @@ test('the sidebar exposes a visible "问 AI" button that opens the AI panel', as
   // 这个面板之前只有 ⌘J 和 ⌘K 两个入口，两个都是键盘和弦：新用户
   // 看不到它，手机上根本没有和弦键，于是产品最能吹的那件事在手机上
   // 是结构性不可达的。现在侧栏有一个带文字的按钮。
-  const ask = page.getByRole('button', { name: '问 AI' })
+  const ask = page.getByRole('button', { name: '问 AI', exact: true })
   await expect(ask).toBeVisible()
   // 侧栏默认折成 52px 的轨：按钮还在（图标 + aria-label），文字标签在 hover
   // 浮出的面板里。所以先量轨态，再 hover 量标签态 —— 两个入口都得在。
@@ -109,7 +109,7 @@ test('the AI entry is reachable from the mobile drawer', async ({ page }) => {
 
   // 手机上顶栏是两行 grid，没有放这个按钮的位置；它在抽屉里。
   await page.getByRole('button', { name: '打开菜单' }).click()
-  const ask = page.getByRole('button', { name: '问 AI' })
+  const ask = page.getByRole('button', { name: '问 AI', exact: true })
   await expect(ask).toBeVisible()
 
   await ask.click()

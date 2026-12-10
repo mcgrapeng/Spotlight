@@ -152,6 +152,15 @@ const EVENTS = [
     2,
     `${shortName}-pod-a`,
   ),
+  // 正常事件：「正常 Normal」筛选的计数真值靠它（没有它，筛选是空集）。
+  event(
+    `${shortName}-event-normal`,
+    'Scheduled',
+    'Successfully assigned pod to node',
+    'Normal',
+    1,
+    `${shortName}-pod-a`,
+  ),
 ]
 
 function list(kind, items) {
