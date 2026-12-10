@@ -38,6 +38,7 @@ function mountLogs(
   namespace: Ref<string>,
   name: Ref<string>,
   streaming?: Ref<boolean>,
+  since?: Ref<string | null>,
 ) {
   let api!: ReturnType<typeof usePodLogs>
   const cluster = { get activeCluster() { return clusterRef.value } }
@@ -49,7 +50,7 @@ function mountLogs(
   const autoFollow = ref(true)
   const C = defineComponent({
     setup() {
-      api = usePodLogs({ cluster, namespace, name, enabled, autoFollow, tailLines: 500, streaming })
+      api = usePodLogs({ cluster, namespace, name, enabled, autoFollow, tailLines: 500, streaming, since })
       return () => h('div')
     },
   })
@@ -496,5 +497,40 @@ describe('normalizeStreamPayload', () => {
     expect(normalizeStreamPayload([])).toEqual([])
     expect(normalizeStreamPayload('just a string' as unknown)).toEqual([])
     expect(normalizeStreamPayload(null)).toEqual([])
+  })
+})
+
+describe('usePodLogs — 时间窗口', () => {
+  beforeEach(() => {
+    FakeES.instances = []
+    vi.stubGlobal('EventSource', FakeES as unknown as typeof EventSource)
+  })
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+  it('把 since 传给历史拉取 —— 窗口就是证据窗口', async () => {
+    const history = vi.spyOn(podsApi, 'historyLogs').mockResolvedValue(lines(3, 'A'))
+    const since = ref<string | null>('1h')
+    mountLogs(ref('prod'), ref('ns'), ref('a'), undefined, since)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(history).toHaveBeenCalledWith('prod', 'ns', 'a', null, 500, '1h')
+  })
+
+  it('换时间窗口重新回填 —— 旧行整体换掉，不插两遍', async () => {
+    const history = vi.spyOn(podsApi, 'historyLogs')
+      .mockResolvedValueOnce(lines(3, 'A'))
+      .mockResolvedValueOnce(lines(2, 'B'))
+    const since = ref<string | null>(null)
+    const { api } = mountLogs(ref('prod'), ref('ns'), ref('a'), undefined, since)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(api.lines.value).toHaveLength(3)
+
+    since.value = '15m'                       // 换窗口
+    await nextTick()
+    await new Promise((r) => setTimeout(r, 10))
+
+    const contents = api.lines.value.map((l) => l.content)
+    expect(contents).toHaveLength(2)           // 新窗口的行整体替换
+    expect(contents.every((c) => c.startsWith('B'))).toBe(true)
+    expect(history).toHaveBeenCalledTimes(2)
   })
 })

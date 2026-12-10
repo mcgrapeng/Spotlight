@@ -23,6 +23,11 @@ export interface UsePodLogsOptions {
    * toggle and the SSE flush() here.
    */
   autoFollow?: Ref<boolean>
+  /**
+   * 时间窗口：ISO 时间戳或 `5m` / `2h` / `1d` 短格式，直接进后端 `since`
+   *（adapter 翻成 since_seconds）。变化 = 换一段证据，重新回填。
+   */
+  since?: Ref<string | null>
 }
 
 const MAX_BUFFERED_DEFAULT = 10000
@@ -156,6 +161,14 @@ export function usePodLogs(opts: UsePodLogsOptions) {
     if (alive && v === true) commitDeferred()
   })
 
+  // 时间窗口变了：换窗口就是换一段证据。仿 loadEarlier —— 走 start()
+  // 重拉，seen 重新 seed、gen 防串，不会把重放窗口当新行插一遍。
+  watch(() => opts.since?.value, () => {
+    if (!alive || !opts.name.value) return
+    historyLoaded = false
+    void start()
+  })
+
   async function start() {
     if (!alive || !opts.name.value) return
     // The cluster selection is resolved by App.vue on mount, which runs AFTER
@@ -267,6 +280,7 @@ export function usePodLogs(opts: UsePodLogsOptions) {
           ns0,
           name0,
           null, tail,
+          opts.since?.value ?? undefined,
         )
         if (!alive || myGen !== gen) return
         const flat: LogLineOut[] = []

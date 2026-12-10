@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 import {
   Search, Pause, Play, ChevronUp, ChevronDown, ChevronRight, ChevronsRight,
   Copy, X, Terminal, WrapText, Download, AlertCircle, HelpCircle,
-  MoreHorizontal, Trash2, CircleX,
+  MoreHorizontal, Trash2, CircleX, Clock,
 } from '@lucide/vue'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -62,10 +62,13 @@ const props = withDefaults(defineProps<{
    *  (auto-follow the tail); false = buffered as deferred backlog. The
    *  parent owns this ref so SSE flush and the UI pill stay in sync. */
   autoFollow?: boolean
+  /** 时间窗口（`5m` / `1h` 等短格式，null = 不限）：决定屏幕是哪一段证据。 */
+  since?: string | null
 }>(), {
   podName: '',
   namespace: '',
   cluster: '',
+  since: null,
   error: null,
   errorPermission: null,
   downloadScope: 'visible',
@@ -80,6 +83,7 @@ const emit = defineEmits<{
   'update:filtered': [value: readonly LogLineOut[]]
   'update:scope': [value: string]
   'update:selectedLines': [value: readonly LogLineOut[]]
+  'update:since': [value: string | null]
   retry: []
   'load-earlier': []
 }>()
@@ -1439,6 +1443,7 @@ const logScope = computed(() => buildLogScope({
   minSeverity: minSeverity.value,
   unknownOnly: unknownOnly.value,
   container: selectedContainer.value,
+  since: props.since ?? null,
 }))
 watch(logScope, (v) => emit('update:scope', v), { immediate: true })
 
@@ -1803,6 +1808,29 @@ function jumpToHit(dir: 1 | -1): void {
   hitIndex.value = idx
   const t = targets[idx]!
   revealGroup(groups.value[t.groupIdx]!, t.groupIdx, t.lineIdx)
+}
+
+// === 时间窗口（5m / 15m / 1h / 6h / 24h） ===
+//
+// 它决定屏幕上是哪一段证据 —— 换窗口就是重新回填（usePodLogs 盯 since
+// 重拉），不是把旧行再筛一遍。「三小时前那次 OOMKilled」不再只靠 5000 行
+// 窗口碰运气。
+const TIME_RANGES = [
+  { value: null, labelKey: 'log.timeRangeAll' },
+  { value: '5m', labelKey: 'log.timeRange5m' },
+  { value: '15m', labelKey: 'log.timeRange15m' },
+  { value: '1h', labelKey: 'log.timeRange1h' },
+  { value: '6h', labelKey: 'log.timeRange6h' },
+  { value: '24h', labelKey: 'log.timeRange24h' },
+] as const
+const timeOpen = ref(false)
+const timeRangeLabel = computed(() => {
+  const hit = TIME_RANGES.find((r) => r.value === (props.since ?? null))
+  return hit ? t(hit.labelKey) : props.since
+})
+function setTimeRange(v: string | null): void {
+  timeOpen.value = false
+  emit('update:since', v)
 }
 
 useLogKeyboardShortcuts(
@@ -2915,6 +2943,36 @@ const helpRows = computed(() => [
           <ChevronDown :size="12" :stroke-width="2" />
         </button>
       </div>
+      <!--
+        时间窗口：决定屏幕上是哪一段证据。它是**窗口**不是筛选 —— 换窗口
+        就重新回填；范围声明（AI 的 # Scope）也带上它。
+      -->
+      <Popover v-model:open="timeOpen">
+        <PopoverTrigger as-child>
+          <Button
+            variant="ghost"
+            size="xs"
+            class="shrink-0 gap-1 touch-target-y"
+            :aria-label="t('log.timeRangeLabel')"
+            :title="t('log.timeRangeLabel')"
+          >
+            <Clock :size="12" :stroke-width="1.75" />
+            <span class="text-xs">{{ timeRangeLabel }}</span>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent class="w-[180px] p-1" align="start">
+          <button
+            v-for="r in TIME_RANGES"
+            :key="r.value ?? 'all'"
+            type="button"
+            class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs rounded-sm hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :aria-pressed="(since ?? null) === r.value"
+            @click="setTimeRange(r.value)"
+          >
+            <span class="flex-1">{{ t(r.labelKey) }}</span>
+          </button>
+        </PopoverContent>
+      </Popover>
       <button
         v-if="traceFilterActive"
         type="button"

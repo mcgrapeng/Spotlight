@@ -145,6 +145,8 @@ const namespace = computed(() => String(route.params.namespace ?? cluster.active
 
 const logStreaming = ref(true)
 const logUnread = ref(0)
+// 时间窗口：换窗口就是换一段证据，usePodLogs 盯着它重新回填。
+const logSince = ref<string | null>(null)
 
 // AI 分析：打开全局共享的面板（同一个组件，命令行面板和 Pod 详情页都用它）。
 // 之前这里是独立的一套 analyze/loading/result 三件套加一个自己的抽屉，
@@ -208,6 +210,7 @@ const { lines: logLines, unreadCount, error: logError, errorPermission: logError
   streaming: logStreaming,
   autoFollow: logAutoFollow,
   tailLines: LOG_TAIL,
+  since: logSince,
 })
 
 /**
@@ -654,6 +657,7 @@ function searchByName() {
                 :lines="logLines"
                 v-model:streaming="logStreaming"
                 v-model:auto-follow="logAutoFollow"
+                v-model:since="logSince"
                 :unread-count="logUnread"
                 :containers="pod.containers.map(c => c.name)"
                 :pod-name="name"

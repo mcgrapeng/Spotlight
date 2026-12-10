@@ -1003,3 +1003,32 @@ describe('LogViewer 正则 / 大小写开关', () => {
     w.unmount()
   })
 })
+
+describe('LogViewer 时间窗口', () => {
+  it('选时间档发出 update:since，档名在按钮上如实显示', async () => {
+    const w = mount(LogViewer, {
+      props: { lines: makeLines(3), unreadCount: 0 },
+      global: { plugins: [i18n] },
+    })
+    const btn = w.findAll('button').find((b) => b.attributes('aria-label') === '时间范围')!
+    expect(btn.text()).toContain('不限')
+    await btn.trigger('click')
+    await w.vm.$nextTick()
+    // Popover 内容可能传送到 body：两边都找。
+    const scope = [w.element as HTMLElement, document.body]
+    let opt: HTMLElement | undefined
+    for (const root of scope) {
+      opt = Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes('最近 1 小时'))
+      if (opt) break
+    }
+    expect(opt).toBeTruthy()
+    opt!.click()
+    await w.vm.$nextTick()
+    expect(w.emitted('update:since')!.at(-1)![0]).toBe('1h')
+    // 换档后按钮名跟着变 —— 屏幕上要一直说清窗口是什么。
+    await w.setProps({ since: '1h' })
+    expect(w.findAll('button').find((b) => b.attributes('aria-label') === '时间范围')!.text()).toContain('最近 1 小时')
+    w.unmount()
+    document.body.innerHTML = ''
+  })
+})

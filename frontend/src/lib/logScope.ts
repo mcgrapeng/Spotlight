@@ -19,6 +19,8 @@ export interface LogFilterState {
   unknownOnly: boolean
   /** 容器筛选（单选）。 */
   container: string | null
+  /** 时间窗口（`5m` / `1h` 等短格式）：它是证据窗口，也是范围的一部分。 */
+  since?: string | null
 }
 
 const SEVERITY_LABEL: Record<number, string> = {
@@ -45,5 +47,6 @@ export function buildLogScope(state: LogFilterState): string {
   if (state.container) tokens.push(`container=${quoteToken(state.container)}`)
   if (trace) tokens.push(`trace=${trace}`)
   else if (free) tokens.push(`search=${quoteToken(free)}`)
+  if (state.since) tokens.push(`since=${state.since}`)
   return tokens.join(' ')
 }

@@ -32,6 +32,11 @@ describe('buildLogScope', () => {
     expect(buildLogScope({ ...clean, search: 'connection refused' })).toBe('search="connection refused"')
   })
 
+  it('时间窗口进范围声明', () => {
+    expect(buildLogScope({ ...clean, since: '1h' })).toBe('since=1h')
+    expect(buildLogScope({ ...clean, minSeverity: 3, since: '1h' })).toBe('level>=error since=1h')
+  })
+
   it('多条件 AND 拼接', () => {
     const s = buildLogScope({
       search: 'timeout', minSeverity: 3, unknownOnly: false, container: 'app',
