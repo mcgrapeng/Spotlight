@@ -11,25 +11,47 @@
  * because they have no HTML equivalent and would just be noise in copy.
  */
 
-// ANSI bright codes (90-97) use COLORED tiers for vivid terminal look on
-// a light card bg. Hue-compensated: at the same Tailwind tier, cool hues
-// render LIGHTER than warm — pushing blue/fuchsia/cyan/green down a tier
-// equalises perceived weight so "debug" (blue) and "warn" (yellow) look
-// equally dark. Yellow is also the only hue that must go to -700 to clear
-// WCAG AA (yellow-600 #ca8a04 = 2.94:1; yellow-700 #a16207 = 4.92:1).
+// ANSI 前景色 → 语义类名（值在 main.css 的 --ansi-* 里，两个主题各一套）。
+//
+// **这张表以前写死的是 Tailwind 色阶，而那是按亮色卡片背景标定的。** 暗色主题
+// 是后来加的（main.css 的 .dark 注释记着这件事），表没跟着重标 —— 于是暗色日志
+// 舞台上 8 个颜色里 7 个不过 AA：
+//
+//   30/90 text-gray-600    #4B5563  1.96:1
+//   37/97 text-gray-900    #111827  1.02:1   ← 默认白，暗色下等于隐形
+//   34/94 text-blue-800    #1E40AF  1.70:1
+//   35/95 text-fuchsia-700 #A21CAF  2.35:1
+//   36/96 text-cyan-700    #0E7490  2.77:1
+//   32/92 text-green-700   #15803D  2.96:1
+//   33/93 text-yellow-700  #A16207  3.02:1
+//   31/91 text-red-600     #DC2626  3.07:1
+//
+// 这不是理论风险：真实集群里 `fab-agent-openmes` 的 composer 进度点用了 621 次
+// 码 90（2.56:1），另有一行用码 37（1.02:1）。后端**故意**保留 ANSI
+// （log_parser.py:27），所以这些类名真的会落到 bg-background 上。
+//
+// **为什么是 CSS 变量而不是两套色阶。** 写死色阶意味着每加一个主题就要回来
+// 重标一次，而这次漂移正是因为没人回来。变量让颜色跟着主题走，两个主题各
+// 标一次，值都在 main.css 里对着各自的三个表面（background / card / muted）
+// 过 4.5:1 —— 实测最差的那个是 muted。
+//
+// **black / white 不是色相，是终端的默认前景两端。** 所以它们映射到
+// `--foreground` / `--muted-foreground`，跟着主题翻转：暗色下 white 是亮的，
+// 亮色下 white 是近黑的（终端在浅色主题下就是这样）。字面保持「白是白」会
+// 让暗色下 1.02:1、亮色下 white 比 black 还暗。
+//
+// **ANSI 背景色整体不渲染。** 终端的背景色块在日志面板里没有信息价值 ——
+// 行级严重度已经有左缘那 3px 的轨在说（它编码的是每一行的严重度，不是 ANSI
+// 的装饰）。而且同一个 run 同时设 fg 和 bg 时（真实数据里就有 `\x1b[37;44m`），
+// 任何 alpha 下 fg 落在自己的 bg 上都过不了 4.5：实测上限是 3.98:1（alpha
+// 0.10），再往上只会更差，而 alpha 低于 0.10 时色带本身就看不出来。所以
+// bg 全部丢弃，只保留 fg。
 const FG: Record<number, string> = {
-  30: 'text-gray-600', 31: 'text-red-600', 32: 'text-green-700', 33: 'text-yellow-700',
-  34: 'text-blue-800', 35: 'text-fuchsia-700', 36: 'text-cyan-700', 37: 'text-gray-900',
-  90: 'text-gray-600', 91: 'text-red-600', 92: 'text-green-700', 93: 'text-yellow-700',
-  94: 'text-blue-800', 95: 'text-fuchsia-700', 96: 'text-cyan-700', 97: 'text-gray-900',
+  30: 'text-ansi-black', 31: 'text-ansi-red', 32: 'text-ansi-green', 33: 'text-ansi-yellow',
+  34: 'text-ansi-blue', 35: 'text-ansi-magenta', 36: 'text-ansi-cyan', 37: 'text-ansi-white',
+  90: 'text-ansi-black', 91: 'text-ansi-red', 92: 'text-ansi-green', 93: 'text-ansi-yellow',
+  94: 'text-ansi-blue', 95: 'text-ansi-magenta', 96: 'text-ansi-cyan', 97: 'text-ansi-white',
 };
-
-const BG: Record<number, string> = {
-  40: 'bg-gray-500/30', 41: 'bg-red-500/30', 42: 'bg-green-500/30', 43: 'bg-yellow-500/30',
-  44: 'bg-blue-500/30', 45: 'bg-fuchsia-500/30', 46: 'bg-cyan-500/30', 47: 'bg-white/30',
-  100: 'bg-gray-400/30', 101: 'bg-red-400/30', 102: 'bg-green-400/30', 103: 'bg-yellow-400/30',
-  104: 'bg-blue-400/30', 105: 'bg-fuchsia-400/30', 106: 'bg-cyan-400/30', 107: 'bg-white/30',
-}
 
 // ponytail: ESC + [ + params + final byte. Matched with `m`/anything-else branch
 // downstream — non-SGR escapes are dropped (they're terminal control, not
@@ -79,14 +101,12 @@ export function ansiToHtml(input: string): AnsiParts {
   let plain = ''
   let bold = false
   let fg: string | null = null
-  let bg: string | null = null
   let openCls: string | null = null
 
   const stateCls = (): string | null => {
     const parts: string[] = []
     if (bold) parts.push('font-bold')
     if (fg) parts.push(fg)
-    if (bg) parts.push(bg)
     return parts.length ? parts.join(' ') : null
   }
 
@@ -118,14 +138,14 @@ export function ansiToHtml(input: string): AnsiParts {
       const params = m[1] === '' ? '0' : m[1]
       for (const raw of params.split(';')) {
         const code = Number(raw)
-        if (code === 0) { bold = false; fg = null; bg = null }
+        if (code === 0) { bold = false; fg = null }
         else if (code === 1) bold = true
         else if (code === 22) bold = false
         else if (code === 39) fg = null
-        else if (code === 49) bg = null
         else if (FG[code]) fg = FG[code]
-        else if (BG[code]) bg = BG[code]
-        // unknown codes (blink, underline, 256-color, truecolor, …) are ignored
+        // 背景色（40-47 / 100-107）与 49（默认背景）故意不处理：见上面 FG 表
+        // 上方那段「ANSI 背景色整体不渲染」。unknown codes（blink、underline、
+        // 256-color、truecolor…）同样忽略。
       }
     }
     // non-SGR (e.g. \x1b[2J, \x1b[H) — drop; no HTML equivalent
