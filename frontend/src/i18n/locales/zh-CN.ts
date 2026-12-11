@@ -782,7 +782,7 @@ export default {
     container: '容器',
     // 级别那一行已经有一个「全部」，这一行得说清楚自己筛的是什么。
     containerAll: '所有容器',
-    searchPlaceholder: '过滤 —— level:err container:app -噪声 "精确短语" · / 聚焦搜索',
+    searchPlaceholder: '过滤（内容 / 容器 / 级别） · / 聚焦搜索',
     selectedCount: '已选 {count} 行',
     selectionHint: '⌘/Ctrl+点击选中一行 · Shift+点击选区',
     clearSelection: '清除选择',
@@ -879,6 +879,8 @@ export default {
       clear: '清空日志',
       jumpError: '下一条 / 上一条 error',
       jumpHit: '下一处 / 上一处搜索命中',
+      querySyntax:
+        '直接输关键词就行（内容 / 容器 / 级别都会匹配）。可选语法：level:err · container:app · -排除 · "精确短语"。',
       scroll: '向下 / 向上滚动 5 行',
       toggle: '显示 / 隐藏快捷键说明',
     },

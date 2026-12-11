@@ -864,6 +864,8 @@ export default {
       clear: 'Clear logs',
       jumpError: 'Next / previous error line',
       jumpHit: 'Next / previous search match',
+      querySyntax:
+        'Plain words just work — level, container and content all match. Optional syntax: level:err · container:app · -noise · "exact phrase".',
       scroll: 'Scroll down / up 5 lines',
       toggle: 'Show / hide the shortcut sheet',
     },

@@ -3173,6 +3173,14 @@ const helpRows = computed(() => [
               <span class="text-muted-foreground self-center">{{ row.label }}</span>
             </template>
           </dl>
+          <!--
+            搜索语法写在这里而不是占位符里：占位符里的前缀示例会让读者
+            以为「必须这么写」，而直接输关键词本来就能用（占位符已经说清
+            匹配什么）。语法是可选的高级用法 —— 想学的人按 ? 就能找到。
+          -->
+          <p class="mt-2 pt-2 border-t border-border text-xs text-muted-foreground leading-relaxed">
+            {{ t('log.help.querySyntax') }}
+          </p>
         </PopoverContent>
       </Popover>
     </div>
