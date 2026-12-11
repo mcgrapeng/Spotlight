@@ -102,7 +102,8 @@ describe('pod table sort from the URL', () => {
 })
 
 describe('focus on route change', () => {
-  it('moves the focus to the main content when the path changes', async () => {
+  /** Mount AppLayout with a reactive route the test drives. */
+  async function mountWithRoute() {
     const route = reactive({ path: '/dashboard' })
     vi.doMock('vue-router', () => ({
       useRoute: () => route,
@@ -133,11 +134,19 @@ describe('focus on route change', () => {
       },
     })
     await flushPromises()
+    return { route, wrapper }
+  }
 
-    const main = wrapper.find('#main-content')
-    expect(main.exists()).toBe(true)
+  it('moves the focus to the main content when the path changes', async () => {
+    const { route, wrapper } = await mountWithRoute()
+    expect(wrapper.find('#main-content').exists()).toBe(true)
 
+    // The FIRST path change is the app's own startup redirect, not the reader
+    // pressing a link — see the next test. So drive two: the first primes the
+    // guard, the second is the reader's navigation.
     route.path = '/pods'
+    await flushPromises()
+    route.path = '/nodes'
     await flushPromises()
     await flushPromises()
 
@@ -145,5 +154,26 @@ describe('focus on route change', () => {
     wrapper.unmount()
     // Slow test: it re-imports the whole AppLayout tree after vi.resetModules,
     // which can outgrow the 5s default under a saturated parallel run.
+  }, 15_000)
+
+  // 实测：页面一加载完 document.activeElement 就是 <main id="main-content">，
+  // 第一次 Tab 落在「刷新」按钮上 —— 两个 skip link 永远拿不到焦点，键盘用户
+  // 从第一下起就跳过了「跳到主内容」。
+  //
+  // 根因：watch(route.path) 虽非 immediate，但首次导航（/ → redirect
+  // /dashboard）让 path 变化了一次，于是它照常把焦点挪到了 main 上。硬刷新
+  // 任何路径都经过这个 redirect，所以这条路径每次加载都走。
+  it('leaves the focus at the document start on first load', async () => {
+    const { route, wrapper } = await mountWithRoute()
+
+    // 启动 redirect：path 变了，但读者什么都没按。
+    route.path = '/pods'
+    await flushPromises()
+    await flushPromises()
+
+    expect(document.activeElement?.id).not.toBe('main-content')
+    // skip link 是 DOM 里第一个可聚焦元素，焦点在文档开头时它才拿得到。
+    expect(document.activeElement === document.body).toBe(true)
+    wrapper.unmount()
   }, 15_000)
 })

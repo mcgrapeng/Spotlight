@@ -131,15 +131,35 @@ onUnmounted(() => {
   if (railTimer) clearTimeout(railTimer)
 })
 
-// ponytail: 换页之后把焦点交给主内容。
+// ponytail: 换页之后把焦点交给主内容 —— 但**只有读者自己发起的换页**。
 //
 // <main> 有 tabindex="-1"（skip link 需要它），但之前没有任何代码在换页
 // 之后把焦点移过去。读屏用户点完侧边栏，页面内容换了，焦点还留在那条
 // 链接上 —— 新内容不会被朗读；纯键盘用户的下一次 Tab 又从侧边栏开始，
 // 得再 Tab 一遍才到得了正文。WCAG 2.4.3 的焦点顺序问题。
+//
+// **首次加载不动。** 实测：页面一加载完 `document.activeElement` 就是
+// `<main id="main-content">`，第一次 Tab 落在「刷新」按钮上 —— 两个 skip link
+// 永远拿不到焦点，键盘用户从第一下起就跳过了「跳到主内容」。
+//
+// 根因：这个 watch 不是 immediate，但首次导航（`/` → redirect `/dashboard`）
+// 让 `route.path` 变化了一次，于是它照常把焦点挪到了 main 上。硬刷新任何一个
+// 路径都会经过这个 redirect，所以这条路径是**每次**加载都走，不是偶发。
+//
+// `navigated` 把「读者按了链接」和「应用刚启动」分开：启动时焦点必须留在
+// 文档开头，浏览器自己的 Tab 序才会从 skip link 开始（它在 DOM 里是第一个
+// 可聚焦元素，实测 `firstIsSkipLink: true`）。
+const navigated = ref(false)
 watch(
   () => route.path,
-  () => { void nextTick(() => mainEl.value?.focus()) },
+  () => {
+    if (!navigated.value) {
+      // 第一次 path 变化是启动时的 redirect，不是读者按的。
+      navigated.value = true
+      return
+    }
+    void nextTick(() => mainEl.value?.focus())
+  },
 )
 
 /**
@@ -191,7 +211,7 @@ useKeyboardShortcuts(() => [
   <!-- sidebar-nav 只在桌面侧栏渲染（移动端是抽屉），别留死锚点 -->
   <a v-if="!isMobile" class="skip-link" href="#sidebar-nav">{{ t('nav.skipToNav') }}</a>
 
-  <div class="min-h-screen bg-background flex flex-col">
+  <div class="min-h-dvh bg-background flex flex-col">
     <!-- ponytail: 边框从 <header> 挪进 AppHeader 自己的 sticky 根节点 ——
          否则两层 border-b 叠出 2px 分隔线，而且外层那条会随页面滚走，
          顶栏固定后底部就没有线了。 -->
