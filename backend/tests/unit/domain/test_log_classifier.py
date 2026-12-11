@@ -148,3 +148,32 @@ def test_leading_level_word_beats_emoji(clf):
 
 def test_emoji_after_ansi_strip(clf):
     assert clf.classify("\x1b[32mℹ️\x1b[39m response closed") is LogSeverity.INFO
+
+
+# ── logfmt / structured level（Go logrus、containerd、zap JSON）───────────
+# 用户实测：真实集群的 `level=info msg="..."` 行全部被标成 UNKNOWN ——
+# INFO 规则要求级别词前面是空白/起始/括号，而 `=` 不在其中。
+@pytest.mark.parametrize("line,expected", [
+    ('time="2026-09-09T06:38:54Z" level=info msg="shim disconnected"', LogSeverity.INFO),
+    ("level=warn msg=deprecated", LogSeverity.WARN),
+    ('level="error" msg="boom"', LogSeverity.ERROR),
+    ('level=err msg="boom"', LogSeverity.ERROR),          # logfmt 速记
+    ('{"level":"error","msg":"boom"}', LogSeverity.ERROR), # zap JSON
+    ('{"level": "fatal", "msg": "x"}', LogSeverity.FATAL),
+    ("lvl=debug detail", LogSeverity.DEBUG),
+    ("ts=1 level=error", LogSeverity.ERROR),
+    ("severity: critical everything on fire", LogSeverity.CRITICAL),
+])
+def test_structured_level_kv(clf, line, expected):
+    assert clf.classify(line) is expected
+
+
+def test_structured_level_beats_message_text(clf):
+    # 结构化级别是应用自己的标记：msg 里的 FATAL 是消息文本，不是级别。
+    # 与「行首级别词胜过内容关键词」同一条决策。
+    assert clf.classify('level=info msg="FATAL: disk almost full"') is LogSeverity.INFO
+
+
+def test_level_key_with_unknown_value_is_not_a_level(clf):
+    # 不是已知级别词就不当级别（`level=custom` 落回普通关键词规则）。
+    assert clf.classify("level=custom msg=nothing here") is LogSeverity.UNKNOWN

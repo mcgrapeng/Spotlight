@@ -43,6 +43,16 @@ _LEADING_LEVEL: dict[str, LogSeverity] = {
     "panic": LogSeverity.CRITICAL,
 }
 
+# Structured level key-value — logfmt (`level=info`, Go logrus/containerd/
+# grafana-agent style) and zap JSON (`{"level":"error"}`). `err` is logfmt
+# shorthand and is not in the leading-word map.
+_LEVEL_KV_RE = re.compile(
+    r"(?:\b(?:level|lvl|loglevel|severity)\s*[=:]\s*|['\"]level['\"]\s*:\s*)"
+    r"['\"]?(TRACE|DEBUG|INFO|INFORMATION|NOTICE|WARN|WARNING|ERROR|ERRO|ERR|CRITICAL|FATAL|PANIC)\b",
+    re.IGNORECASE,
+)
+_KV_LEVEL: dict[str, LogSeverity] = {**_LEADING_LEVEL, "err": LogSeverity.ERROR}
+
 
 # Emoji level markers (MCP / agent logs write "…07:43:31.102Z ℹ️ message"):
 # an explicit signal that sits after the timestamp, so a leading-level regex
@@ -100,6 +110,14 @@ class LogSeverityClassifier:
         m = _LEADING_RE.match(line)
         if m:
             return _LEADING_LEVEL[m.group(1).lower()]
+        # Structured level (logfmt / JSON) carries the same authority as a
+        # leading word: it is the app's own marker, not message text. So it
+        # also beats in-content keywords — `level=info msg="FATAL: x"` is an
+        # info line whose message mentions FATAL, not a fatal line. Placed
+        # with the leading check, before the keyword rules.
+        kv = _LEVEL_KV_RE.search(line)
+        if kv:
+            return _KV_LEVEL[kv.group(1).lower()]
         # First pass: short-circuit on the most urgent levels to keep hot-path cheap
         if "FATAL" in line or "panic" in line.lower():
             return LogSeverity.FATAL if "FATAL" in line else LogSeverity.CRITICAL
