@@ -993,6 +993,23 @@ const citedExcerpt = computed<string>(() => {
             />
             <span v-if="loading" class="animate-pulse" aria-hidden="true">▍</span>
           </div>
+          <!--
+            证据边界：答案里的 `L12` 指的是**哪一次**运行。
+
+            一个重启 284 次的 Pod 只留最后一次运行的输出，而答案里的行号指向
+            的就是那一次 —— 上一轮崩溃的行根本不在片段里。读者看到带行号的
+            引用，很容易把「模型说这一行说明 X」当成「这一行说明 X」。
+
+            只陈述我们自己有的事实（容器的 `started_at` + 重启次数），不加
+            「AI 可能出错」之类的空话 —— 那是免责声明，不是证据边界。拿不到
+            `started_at` 时整条不出现。
+          -->
+          <p
+            v-if="!loading && result && ai.pod?.evidenceWindow"
+            class="mt-2 text-xs text-muted-foreground"
+          >
+            {{ t('ai.evidenceWindow', { window: ai.pod.evidenceWindow }) }}
+          </p>
           <div v-if="!loading" class="mt-2 flex items-center gap-3">
             <span v-if="answerMeta" class="text-xs text-muted-foreground tabular-nums">{{ answerMeta }}</span>
             <Button

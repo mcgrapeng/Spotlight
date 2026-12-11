@@ -610,6 +610,12 @@ export default {
     // context is re-fetched on reopen), and without saying so the reader
     // takes it as the answer to the question they are asking now.
     restoredAnswer: 'This is the answer to your previous question, kept when the panel reopened. The context may have changed.',
+    // The line under an answer: which run the cited line numbers belong to.
+    // A pod that restarted keeps only its last run's output — without saying
+    // so, the reader takes "the model says this line means X" as "this line
+    // means X", while the lines from the crash before it are not in the
+    // excerpt at all. States our own started_at, nothing more.
+    evidenceWindow: 'The cited line numbers come from this run: {window}. Earlier runs are not in the excerpt.',
     analyzePrompt: 'Find the root cause, the anomalies and what to do about them',
     analyzeQuestionHint: 'Leave empty for the default root-cause analysis. Or ask anything about these lines — a time window, one error, one trace.',
     scopeLabel: 'Scope:',

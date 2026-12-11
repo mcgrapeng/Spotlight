@@ -183,7 +183,17 @@ const restartTone = restartTextClass
  *
  * 只在真的有容器带 started_at 时给，拿不到就什么都不说，不编一个窗口。
  */
-const evidenceWindow = computed(() => {
+/**
+ * 证据窗口的事实部分：每个容器的 `started_at` + 重启次数。
+ *
+ * 只陈述我们自己有的事实，不替 k8s 的日志行为下结论 —— 那是没核实过的话，
+ * 写进界面就是编事实。只在真的有容器带 started_at 时给，拿不到就是 null，
+ * 不编一个窗口。
+ *
+ * 两个消费者：`evidenceWindow`（日志面板的状态条，完整句）和 `evidenceDetail`
+ * （AI 面板，嵌进自己的句子里 —— 所以要裸的）。
+ */
+const evidenceDetail = computed(() => {
   const parts = (pod.value?.containers ?? [])
     .filter((c) => c.started_at)
     .map((c) => {
@@ -192,8 +202,12 @@ const evidenceWindow = computed(() => {
         ? `${c.name} ${since} (${t('pods.restartsCount', { count: c.restart_count })})`
         : `${c.name} ${since}`
     })
-  return parts.length ? t('verdict.evidenceWindow', { detail: parts.join(' · ') }) : null
+  return parts.length ? parts.join(' · ') : null
 })
+
+const evidenceWindow = computed(() =>
+  evidenceDetail.value ? t('verdict.evidenceWindow', { detail: evidenceDetail.value }) : null,
+)
 
 const name = computed(() => String(route.params.name ?? ''))
 const namespace = computed(() => String(route.params.namespace ?? cluster.activeNamespace))
@@ -230,6 +244,10 @@ function openAIAnalyzer() {
     scope: [logScope.value, useSelection ? `selection=${selection.length}` : '']
       .filter(Boolean)
       .join(' '),
+    // 这些日志来自哪个实例。重启过的 Pod 只留最后一次运行的输出 —— 答案里
+    // 的 `L12` 指的是那一次，而上一轮崩溃的行不在片段里。只陈述我们自己
+    // 有的事实（容器的 started_at），不替模型的结论加限定语。
+    evidenceWindow: evidenceDetail.value,
   })
 }
 

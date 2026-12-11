@@ -42,6 +42,17 @@ export interface AiPodRequest {
    * 按钮 —— 那是关于这个 Pod 的一句假事实。
    */
   logPermission?: string | null
+  /**
+   * 证据窗口：这些日志来自哪个实例（容器的 `started_at` + 重启次数）。
+   *
+   * 一个重启 284 次的 Pod 只留着最后一次运行的输出，而答案里的 `L12` 指向的
+   * 是**那一次**运行。读者看到带行号的引用，很容易把「模型说这一行说明 X」
+   * 当成「这一行说明 X」—— 而上一轮崩溃的行根本不在片段里。
+   *
+   * 面板只把它当事实陈述出来（它来自我们自己的 `started_at`，不是模型的话），
+   * 不替模型加「可能不对」之类的空话。
+   */
+  evidenceWindow?: string | null
 }
 
 export const useAiStore = defineStore('ai', () => {
