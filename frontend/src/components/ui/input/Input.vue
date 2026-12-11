@@ -27,7 +27,10 @@ const inputEl = ref<HTMLInputElement | null>(null)
 function focus() {
   inputEl.value?.focus()
 }
-defineExpose({ focus })
+function blur() {
+  inputEl.value?.blur()
+}
+defineExpose({ focus, blur })
 </script>
 
 <template>

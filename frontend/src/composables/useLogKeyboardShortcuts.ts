@@ -4,6 +4,8 @@ import { isComposingEvent, keyboardRegionClaimed } from './useKeyboardShortcuts'
 export interface LogShortcutHandlers {
   /** 'f' or '/' — focus the search input. */
   focusSearch?: () => void
+  /** Escape in the search box — blur it so keyboard shortcuts work again. */
+  blurSearch?: () => void
   /** 'e' — toggle "Errors only" (minSeverity 3 ↔ 0). */
   toggleErrorsOnly?: () => void
   /** 'p' — toggle stream pause/resume. */
@@ -93,8 +95,10 @@ export function useLogKeyboardShortcuts(
     // 拦住才是对的 —— 而且它不依赖焦点，所以不会误伤。
     if (isComposingEvent(e)) return
     if (isTyping(e)) {
-      // Escape inside the search box: clear and blur, leave to handler.
-      if (e.key === 'Escape') handlers.focusSearch?.()
+      // Escape inside the search box: blur so keyboard shortcuts work again.
+      // 修前调的是 `focusSearch`（重新聚焦）—— 注释写「clear and blur」而实现
+      // 是反的，读者永远逃不出搜索框（实测：按 Esc 焦点仍锁在输入框）。
+      if (e.key === 'Escape') handlers.blurSearch?.()
       return
     }
     // Mod-key combos are reserved (Cmd+F / Cmd+C copy etc. — let browser handle).

@@ -1642,6 +1642,12 @@ const helpOpen = ref(false)
 function focusSearchInput() {
   searchInput.value?.focus()
 }
+/** Esc 在搜索框里：清空搜索 + 失焦，回到日志区。 */
+function blurSearchInput() {
+  search.value = ''
+  appliedSearch.value = ''
+  searchInput.value?.blur()
+}
 function toggleErrorsOnly() {
   // 3 = error rank (matches useLogFilters SEVERITY_RANK).
   minSeverity.value = minSeverity.value === 3 ? 0 : 3
@@ -1872,6 +1878,7 @@ function onTraceSelect(tid: string): void {
 useLogKeyboardShortcuts(
   {
     focusSearch: focusSearchInput,
+    blurSearch: blurSearchInput,
     toggleErrorsOnly,
     togglePause: togglePause,
     // The `c` shortcut must ask before it clears, exactly like the ⋯ menu
