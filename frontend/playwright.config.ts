@@ -123,11 +123,20 @@ export default defineConfig({
   // backend in front of the fake apiservers, so the spec's "the UI must agree
   // with the API" assertions are meaningful against that stack too.
   //
+  // `fixes-live.spec.ts` is excluded: it pins `kubernetes-admin@kubernetes`
+  // (the developer's real cluster) in `marqueePod` and in the unreachable-
+  // cluster fixture, and this stack has no such context — so all eight of its
+  // tests failed at "需要真实的 Pod 列表". It runs under
+  // playwright.dev.config.ts against the real cluster, which is what its own
+  // header says it needs. `verdict-live.spec.ts` stays because it asks the API
+  // for whatever the current cluster has and skips when there is none.
+  //
   // `readme-screenshots.spec.ts` is excluded for the same reason the zz-* files
   // are: it needs a dev server on :7003 and writes files. It has its own config
   // (`playwright.shot.config.ts`) and is run by hand.
   testIgnore: [
     '**/logs.spec.ts', '**/auth-live.spec.ts', '**/zz-*.spec.ts',
+    '**/fixes-live.spec.ts',
     '**/readme-screenshots.spec.ts',
   ],
   timeout: 60_000,
