@@ -3,7 +3,7 @@ import type { DialogContentEmits, DialogContentProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
 import type { SheetVariants } from "."
 import { reactiveOmit } from "@vueuse/core"
-import { onScopeDispose } from "vue"
+import { computed, onScopeDispose } from "vue"
 import { X } from "@lucide/vue"
 import {
   DialogClose,
@@ -20,6 +20,13 @@ interface SheetContentProps extends DialogContentProps {
   side?: SheetVariants["side"]
   /** Docked beside the content instead of floating over it: no scrim. */
   inline?: boolean
+  /**
+   * 不播放滑入 / 滑出动画。
+   *
+   * 键盘唤起的面板（⌘J）用它 —— 键盘动作每天要重复上百次，动画让动作显得
+   * 慢、跟手断开。鼠标点「问 AI」按钮时照旧滑入（那是偶尔一次的抽屉）。
+   */
+  instant?: boolean
 }
 
 defineOptions({
@@ -30,9 +37,21 @@ const props = defineProps<SheetContentProps>()
 
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class", "side", "inline")
+const delegatedProps = reactiveOmit(props, "class", "side", "inline", "instant")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+
+/**
+ * 滑入动画只在「浮在内容之上」且不是键盘唤起时播。
+ *
+ * 不能靠追加 `animate-none` 取消：产物里 `.data-[state=open]:animate-in`
+ * 排在 `.data-[state=open]:animate-none` 之后（同优先级），后者永远输
+ * （实测 46027 vs 45130）。所以动画类要么全给，要么一个都不给。
+ */
+const animate = computed(() => !props.inline && !props.instant)
+
+const ANIM_CLASS =
+  'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-150 data-[state=open]:duration-200'
 
 /**
  * 停靠时，外部的 pointerdown 不关面板。
@@ -119,10 +138,13 @@ if (isClient) {
   <DialogPortal>
     <DialogOverlay
       v-if="!inline"
-      class="fixed inset-0 z-50 overlay-scrim data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+      :class="cn(
+        'fixed inset-0 z-50 overlay-scrim',
+        animate && 'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+      )"
     />
     <DialogContent
-      :class="cn(sheetVariants({ side, inline }), props.class)"
+      :class="cn(sheetVariants({ side }), animate && ANIM_CLASS, props.class)"
       v-bind="{ ...forwarded, ...$attrs }"
     >
       <slot />

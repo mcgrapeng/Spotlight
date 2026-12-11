@@ -27,11 +27,19 @@ const cluster = useClusterStore()
 const aiStore = useAiStore()
 const open = ref(false)
 const shortcutsOpen = ref(false)
+/**
+ * 这一次打开是不是键盘唤起的 —— 键盘唤起时不播进场动画。
+ *
+ * ⌘K 和 `?` 都是「每天上百次」那一档：动画让动作显得慢、跟手断开（Raycast 的
+ * 命令面板零动画就是这个原因）。侧栏 / 抽屉里的「搜索」按钮是鼠标或触屏点的，
+ * 照旧淡入。
+ */
+const openedByKey = ref(false)
 
 const keys = useMagicKeys()
 const cmdK = computed(() => keys['Meta+K']?.value || keys['Ctrl+K']?.value)
 
-whenever(cmdK, () => { open.value = true })
+whenever(cmdK, () => { openedByKey.value = true; open.value = true })
 
 // ponytail: `?` 按 e.key 匹配，不用 vueuse 的 'Shift+/' 查表。
 //
@@ -60,9 +68,10 @@ onKeyStroke('?', (e) => {
   // One dialog at a time: hand the screen over instead of stacking two.
   if (open.value) {
     open.value = false
-    nextTick(() => { shortcutsOpen.value = true })
+    nextTick(() => { openedByKey.value = true; shortcutsOpen.value = true })
     return
   }
+  openedByKey.value = true
   shortcutsOpen.value = true
 })
 
@@ -264,7 +273,8 @@ function run(action: { action: () => void }) {
 }
 
 defineExpose({
-  open: () => { open.value = true },
+  // 鼠标 / 触屏入口（侧栏与抽屉里的「搜索」）：照旧淡入。
+  open: () => { openedByKey.value = false; open.value = true },
   close: () => { open.value = false },
 })
 </script>
@@ -272,6 +282,7 @@ defineExpose({
 <template>
   <CommandDialog
     v-model:open="open"
+    :instant="openedByKey"
     :title="t('palette.dialogTitle')"
     :description="t('palette.dialogDescription')"
   >
@@ -356,7 +367,7 @@ defineExpose({
 
   <!-- 全局快捷键面板（reka Dialog：焦点陷阱 / Esc / 遮罩关闭） -->
   <Dialog :open="shortcutsOpen" @update:open="(v) => (shortcutsOpen = v)">
-    <DialogContent class="sm:max-w-md">
+    <DialogContent class="sm:max-w-md" :instant="openedByKey">
       <DialogTitle class="flex items-center gap-2">
         <Keyboard :size="14" :stroke-width="1.75" />
         {{ t('palette.shortcutsTitle') }}

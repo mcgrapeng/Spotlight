@@ -12,10 +12,25 @@ import {
 } from "reka-ui"
 import { cn } from '@/lib/utils'
 
-const props = defineProps<DialogContentProps & { class?: HTMLAttributes["class"] }>()
+const props = defineProps<DialogContentProps & {
+  class?: HTMLAttributes["class"]
+  /**
+   * 不播放进场 / 退场动画。
+   *
+   * 键盘唤起的面板（⌘K 命令面板、`?` 快捷键面板）用它。这类面板每天要开
+   * 上百次，动画让动作显得慢、跟手断开 —— Raycast 的命令面板零动画就是这个
+   * 原因。
+   *
+   * **做成 prop 而不是追加一个 `animate-none` 类。** 实测产物里
+   * `.data-[state=open]:animate-in` 排在 `.data-[state=open]:animate-none`
+   * 之后（46027 vs 45130），同优先级下后者永远输，追加类根本取消不掉。
+   * 而且 twMerge 不认为这两个类互斥（实测两个都保留）。
+   */
+  instant?: boolean
+}>()
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class")
+const delegatedProps = reactiveOmit(props, "class", "instant")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
@@ -23,13 +38,18 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 <template>
   <DialogPortal>
     <DialogOverlay
-      class="fixed inset-0 z-50 overlay-scrim data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+      :class="cn(
+        'fixed inset-0 z-50 overlay-scrim',
+        !instant && 'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+      )"
     />
     <DialogContent
       v-bind="forwarded"
       :class="
         cn(
-          'fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] data-[state=closed]:duration-150 sm:rounded-card',
+          'fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 border bg-background p-6 shadow-lg sm:rounded-card',
+          // 居中的模态框保持 `transform-origin: center`：它不锚在某个触发器上。
+          !instant && 'duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] data-[state=closed]:duration-150',
           props.class,
         )"
     >

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DialogRootEmits, DialogRootProps } from "reka-ui"
+import { reactiveOmit } from "@vueuse/core"
 import { useForwardPropsEmits } from "reka-ui"
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import Command from "./Command.vue"
@@ -15,16 +16,19 @@ const props = defineProps<
      */
     title?: string
     description?: string
+    /** 不播进场 / 退场动画（键盘唤起）。见 DialogContent 的同名 prop。 */
+    instant?: boolean
   }
 >()
 const emits = defineEmits<DialogRootEmits>()
 
-const forwarded = useForwardPropsEmits(props, emits)
+// `instant` 是我们自己的 prop，不能漏给 DialogRoot（它会当成未知属性往下传）。
+const forwarded = useForwardPropsEmits(reactiveOmit(props, "instant"), emits)
 </script>
 
 <template>
   <Dialog v-bind="forwarded">
-    <DialogContent class="overflow-hidden p-0 shadow-lg">
+    <DialogContent class="overflow-hidden p-0 shadow-lg" :instant="instant">
       <!--
         屏读器要的名字和说明。视觉上不给它们位置：面板的标题就是搜索框的
         placeholder，而说明是下方那排页脚提示。

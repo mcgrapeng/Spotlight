@@ -193,7 +193,10 @@ watch(
 useKeyboardShortcuts(() => [
   // ⌘J: 问 Culprit。AI 不是一个要你「先找到再打开」的页面，
   // 它是随时能叫出来的一个面板 —— 凌晨三点你在任何页面上都能问。
-  { combo: 'mod+j', handler: () => ai.openAsk() },
+  //
+  // `instant`：键盘唤起不播滑入。⌘J 属于「每天上百次」那一档，动画让动作
+  // 显得慢、跟手断开；鼠标点「问 AI」照旧滑入（见 ai store 的 `instant`）。
+  { combo: 'mod+j', handler: () => ai.openAsk(undefined, undefined, { instant: true }) },
   { combo: 'g d', handler: () => router.push({ name: 'dashboard' }) },
   { combo: 'g p', handler: () => router.push({ name: 'pods' }) },
   { combo: 'g n', handler: () => router.push({ name: 'nodes' }) },

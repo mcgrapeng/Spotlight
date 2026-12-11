@@ -49,6 +49,16 @@ export const useAiStore = defineStore('ai', () => {
   const mode = ref<AiMode>('ask')
   const pod = ref<AiPodRequest | null>(null)
   /**
+   * 这一次打开是不是键盘唤起的 —— 键盘唤起时不播滑入动画。
+   *
+   * 键盘动作每天要重复上百次，动画让动作显得慢、跟手断开（Raycast 的命令面板
+   * 零动画就是这个原因）。鼠标 / 触屏点「问 AI」照旧滑入 —— 那是偶尔一次的
+   * 抽屉，200ms 的滑入在那里读作「它从哪来」。
+   *
+   * 每次 open* 都显式写它，所以不会留上一轮的旧值。
+   */
+  const instant = ref(false)
+  /**
    * Bumped on every open. The panel watches this instead of `open`, because
    * asking for a cluster question while the panel is already open on a pod
    * changes the mode without changing `open` — and the panel has to
@@ -99,17 +109,22 @@ export const useAiStore = defineStore('ai', () => {
   }
 
   /** Open the panel for a cluster-level question. */
-  function openAsk(question?: string, preset?: { context: string; summary: string }) {
+  function openAsk(
+    question?: string,
+    preset?: { context: string; summary: string },
+    opts?: { instant?: boolean },
+  ) {
     mode.value = 'ask'
     pod.value = null
     askContext.value = preset ? { raw: preset.context, summary: preset.summary } : null
     prefill.value = question?.trim() ? question.trim() : null
     requestId.value++
+    instant.value = opts?.instant === true
     open.value = true
   }
 
   /** Open the panel on a pod's log excerpt. */
-  function openAnalyze(request: AiPodRequest) {
+  function openAnalyze(request: AiPodRequest, opts?: { instant?: boolean }) {
     mode.value = 'analyze'
     pod.value = request
     askContext.value = null
@@ -117,6 +132,7 @@ export const useAiStore = defineStore('ai', () => {
     // 通道、同一个消费点（AIPanel 把它放进提问框然后清掉）。
     prefill.value = request.question?.trim() ? request.question.trim() : null
     requestId.value++
+    instant.value = opts?.instant === true
     open.value = true
   }
 
@@ -144,7 +160,7 @@ export const useAiStore = defineStore('ai', () => {
   }
 
   return {
-    open, mode, pod, requestId, prefill, askContext,
+    open, mode, pod, requestId, prefill, askContext, instant,
     citeLine, citeSeq, requestCite, clearCite,
     openAsk, openAnalyze, close, refreshAnalyzeSource,
   }

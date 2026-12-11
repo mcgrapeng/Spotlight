@@ -730,6 +730,7 @@ const citedExcerpt = computed<string>(() => {
       dispatchMountAutoFocus），所以 `.prevent` 就够。
     -->
     <SheetContent side="right" :inline="inline"
+      :instant="ai.instant"
       :trap-focus="!inline"
       @open-auto-focus="(e) => { if (inline) e.preventDefault() }"
       :class="inline
