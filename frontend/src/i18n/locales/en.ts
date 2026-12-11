@@ -865,7 +865,7 @@ export default {
       jumpError: 'Next / previous error line',
       jumpHit: 'Next / previous search match',
       querySyntax:
-        'Plain words just work — level, container and content all match. Optional syntax: level:err · container:app · -noise · "exact phrase".',
+        'Plain words just work — level, container and content all match. Optional syntax: level:err · container:app · -noise · "exact phrase". The two switches: .* turns a word into a regex, Aa makes matching case-sensitive.',
       scroll: 'Scroll down / up 5 lines',
       toggle: 'Show / hide the shortcut sheet',
     },

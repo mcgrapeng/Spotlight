@@ -2839,9 +2839,14 @@ const helpRows = computed(() => [
 
         现在未识别是独立的一档，有自己的芯片和自己的计数。它不是第四个
         rank（未识别的行没有 severity 可比），是一个单独的筛选。
+
+        但与「全部」同数时不渲染 —— 和 severityChips 同一条规则：500 行
+        全未识别时，「未识别 500」与「全部 500」是同一批行，两枚芯片写着
+        同一个数字却像两个状态，点了列表一动不动 —— 读者看到的就是一个
+        坏控件。选中时照旧保留（选中态不能从面板上消失）。
       -->
       <button
-        v-show="counts.unknown > 0"
+        v-show="counts.unknown > 0 && (unknownOnly || counts.unknown !== levelAllCount)"
         type="button"
         :aria-pressed="unknownOnly"
         :class="cn(
@@ -2909,24 +2914,30 @@ const helpRows = computed(() => [
           :title="t('log.regexToggle')"
           :aria-label="t('log.regexToggle')"
           :class="cn(
-            'inline-flex items-center justify-center min-h-7 px-1.5 rounded-l-md rounded-r-none border-r border-input/60 text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
+            'inline-flex items-center gap-1 min-h-7 px-1.5 rounded-l-md rounded-r-none border-r border-input/60 text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             regexMode ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
           )"
           @click="regexMode = !regexMode"
-        >.*</button>
+        >
+          <span aria-hidden="true">.*</span>
+          <span class="hidden sm:inline">{{ t('log.regexToggle') }}</span>
+        </button>
         <button
           type="button"
           :aria-pressed="caseSensitive"
           :title="t('log.caseToggle')"
           :aria-label="t('log.caseToggle')"
           :class="cn(
-            'inline-flex items-center justify-center min-h-7 px-1.5 rounded-r-md rounded-l-none text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
+            'inline-flex items-center gap-1 min-h-7 px-1.5 rounded-r-md rounded-l-none text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             caseSensitive ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
           )"
           @click="caseSensitive = !caseSensitive"
-        >Aa</button>
+        >
+          <span aria-hidden="true">Aa</span>
+          <span class="hidden sm:inline">{{ t('log.caseToggle') }}</span>
+        </button>
       </div>
       <span
         v-if="regexInvalid"

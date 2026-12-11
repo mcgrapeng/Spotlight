@@ -880,7 +880,7 @@ export default {
       jumpError: '下一条 / 上一条 error',
       jumpHit: '下一处 / 上一处搜索命中',
       querySyntax:
-        '直接输关键词就行（内容 / 容器 / 级别都会匹配）。可选语法：level:err · container:app · -排除 · "精确短语"。',
+        '直接输关键词就行（内容 / 容器 / 级别都会匹配）。可选语法：level:err · container:app · -排除 · "精确短语"。两个开关：.* 把词当正则，Aa 区分大小写。',
       scroll: '向下 / 向上滚动 5 行',
       toggle: '显示 / 隐藏快捷键说明',
     },

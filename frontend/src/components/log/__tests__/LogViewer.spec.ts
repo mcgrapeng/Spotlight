@@ -1091,3 +1091,37 @@ describe('LogViewer trace 面板', () => {
     document.body.innerHTML = ''
   })
 })
+
+describe('未识别芯片的 no-op 规则', () => {
+  /** v-show 只是 style=display:none，元素还在 DOM 里 —— 按 style 过滤。 */
+  function visibleChips(w: ReturnType<typeof mount>) {
+    return w.findAll('div[data-filter="severity"] button[aria-pressed]')
+      .filter((c) => !(c.attributes('style') || '').includes('display: none'))
+  }
+
+  it('全部行都未识别时，未识别芯片不渲染 —— 与「全部」同数 = 点了也不会变', () => {
+    // 用户实测：500 行全未识别，两枚芯片都写着 500，点哪个列表都不动。
+    const w = mount(LogViewer, {
+      props: {
+        lines: [line('unknown', 'a'), line('unknown', 'b')],
+        unreadCount: 0,
+      },
+      global: { plugins: [i18n] },
+    })
+    expect(visibleChips(w)).toHaveLength(1) // 只有「全部」
+    w.unmount()
+  })
+
+  it('有已识别行时，未识别芯片照常渲染（点了真的收窄列表）', () => {
+    const w = mount(LogViewer, {
+      props: {
+        lines: [line('unknown', 'a'), line('info', 'b')],
+        unreadCount: 0,
+      },
+      global: { plugins: [i18n] },
+    })
+    // 全部 + INFO+ + 未识别 = 3（WARN+/ERROR+ 计数为 0，不占位）。
+    expect(visibleChips(w)).toHaveLength(3)
+    w.unmount()
+  })
+})
