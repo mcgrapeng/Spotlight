@@ -86,6 +86,19 @@ export function usePodLogs(opts: UsePodLogsOptions) {
   const lines = shallowRef<LogLineOut[]>([])
   const streaming = ref(false)
   /**
+   * 流已经**确认**可用——不是「刚 new 了一个 EventSource」。
+   *
+   * 之前 `streaming.value = true` 紧跟着 `new EventSource(url)`，而
+   * EventSource 是异步握手的：请求被拦、被拒绝、连不上时 `error` 事件
+   * 带着 `readyState === CONNECTING(0)` 到达（浏览器还要自己重试），而
+   * 旧代码只认 `CLOSED(2)` 才告诉读者。于是屏幕上是一颗绿的「实时」，
+   * 而流根本没连上——事故时读者最需要相信的那块面板在说谎。
+   *
+   * 所以「已连接」这个事实只由后端真的送来的东西确认：一条 `log` 事件
+   * 或者一次 `ping` 心跳。握手期间的失败立即降级成断开。
+   */
+  const connected = ref(false)
+  /**
    * 这次读取失败的原因：HTTP 状态码，和缺哪个权限。
    *
    * 「没权限读日志」和「日志连接断了」是两件事：前者要找管理员要权限，
@@ -138,6 +151,7 @@ export function usePodLogs(opts: UsePodLogsOptions) {
     es?.close()
     es = null
     streaming.value = false
+    connected.value = false
   }
 
   function commitDeferred() {
@@ -328,6 +342,32 @@ export function usePodLogs(opts: UsePodLogsOptions) {
     )
     es = new EventSource(url)
     streaming.value = true
+    // 握手尚未确认 —— 见 `connected` 的注释。
+    connected.value = false
+
+    /**
+     * 握手期间的失败：立刻降级，不等浏览器重试。
+     *
+     * `readyState === CONNECTING` 时浏览器会自己重连，所以旧代码把它当
+     * 「瞬时抖动」放过了。但有两类失败永远等不到 CLOSED：
+     *   - 请求被拦截 / 代理返回 502：`error` 会持续触发，而 readyState
+     *     一直是 0（CONNECTING），浏览器在无限重试；
+     *   - 首个连接就失败：重试一次仍失败，界面照样是「实时」。
+     *
+     * 所以判据改成「**从未确认过连接**」：握手期间任何 error 都算断开。
+     * 已确认过的流仍然只认 CLOSED —— 那才是「本来好好的、现在断了」，
+     * 而 CONNECTING 的 error 是它自己在重连（注释里说的瞬时抖动）。
+     */
+    function failHandshake(): void {
+      if (!alive || myGen !== gen) return
+      if (es && es.readyState === 2 /* CLOSED */) return // 交给下面那个分支
+      if (connected.value) return                          // 已确认过：等 CLOSED
+      if (opts.streaming) opts.streaming.value = false
+      streaming.value = false
+      // 权限拒绝不说「连接已断开」—— 那会把读者引去查网络。
+      if (errorPermission.value) return
+      error.value = t('pod.logsDisconnected')
+    }
 
     let pending: LogLineOut[] = []
     let flushTimer: ReturnType<typeof setTimeout> | null = null
@@ -379,6 +419,7 @@ export function usePodLogs(opts: UsePodLogsOptions) {
         // banner left by a transient drop / auto-reconnect cycle.
         if (error.value !== null) error.value = null
         streaming.value = true
+        connected.value = true
         const entries = normalizeStreamPayload(JSON.parse((e as MessageEvent).data))
         for (const raw of entries) {
           const container = raw.container || '—'
@@ -395,6 +436,16 @@ export function usePodLogs(opts: UsePodLogsOptions) {
         }
       } catch (err) { console.error('parse log', err) }
     })
+    // 后端每 15s 发一次 `ping` 心跳（logs.py 的 keepalive_seconds）。它和
+    // `log` 一样是「连接活着」的事实 —— 一个安静了 20 秒的 Pod 靠它证明
+    // 自己还连着，而不是被当成握手失败。
+    es.addEventListener('ping', () => {
+      if (!alive || myGen !== gen) return
+      if (error.value !== null) error.value = null
+      streaming.value = true
+      connected.value = true
+    })
+
     es.addEventListener('end', () => {
       // The backend ends the stream when the pod or its only container is
       // gone — it sends `event: end` and closes the response. The native
@@ -412,6 +463,8 @@ export function usePodLogs(opts: UsePodLogsOptions) {
     })
     es.addEventListener('error', () => {
       if (!alive || myGen !== gen) return
+      // 握手期间的失败立刻降级（见 failHandshake 的注释）。
+      failHandshake()
       // EventSource fires 'error' both for transient reconnect cycles and for
       // a hard closure. readyState === CLOSED (2) means the browser has
       // given up and the server is unreachable; readyState === CONNECTING
@@ -477,5 +530,5 @@ export function usePodLogs(opts: UsePodLogsOptions) {
 
   function clear() { lines.value = []; unreadCount.value = 0; deferred.length = 0 }
 
-  return { lines, streaming, error, errorStatus, errorPermission, unreadCount, start, loadEarlier, close: closeStream, clear }
+  return { lines, streaming, connected, error, errorStatus, errorPermission, unreadCount, start, loadEarlier, close: closeStream, clear }
 }

@@ -18,6 +18,13 @@ class FakeES {
   // A real EventSource stops delivering once closed.
   close() { this.closed = true; this.handlers = {} }
   emit(k: string, data: unknown) { if (this.closed) return; for (const fn of this.handlers[k] ?? []) fn({ data: JSON.stringify(data) }) }
+  /** An `error` event at a chosen readyState — the browser's own retry state
+   *  is what decides whether the composable may stay quiet about it. */
+  fail(readyState: number) {
+    if (this.closed) return
+    this.readyState = readyState
+    for (const fn of this.handlers['error'] ?? []) fn({})
+  }
   /** Deliver to a handler captured earlier — a message the browser had
    *  already dispatched when close() ran. close() cannot recall it. */
   deliverTo(fn: (e: any) => void, data: unknown) { fn({ data: JSON.stringify(data) }) }
@@ -460,6 +467,77 @@ describe('usePodLogs — no flash on the pod page', () => {
     expect(streaming.value).toBe(false)       // the shared ref the view reads
     expect(es.closed).toBe(true)              // no auto-reconnect
     expect(api.error.value).not.toBeNull()    // and the user is told
+  })
+
+  // 实测：拦掉 stream 端点后重载，两个请求都 net::ERR_FAILED，而面板底部
+  // 写着一颗绿的「实时」，正文没有任何错误、也没有「重试」。
+  //
+  // 根因：`streaming.value = true` 紧跟 `new EventSource(url)`，而握手是
+  // 异步的 —— 请求被拦时 error 事件带的是 readyState === CONNECTING(0)，
+  // 而旧代码只认 CLOSED(2)。流从没连上，界面宣称实时。
+  it('says the stream is disconnected when the handshake itself fails', async () => {
+    vi.spyOn(podsApi, 'historyLogs').mockResolvedValue(lines(2, 'A'))
+    const streaming = ref(true)
+    const { api } = mountLogs(ref('prod'), ref('ns'), ref('a'), streaming)
+    await new Promise((r) => setTimeout(r, 10))
+    const es = FakeES.instances.at(-1)!
+    expect(api.streaming.value).toBe(true)
+    expect(api.connected.value).toBe(false)   // 握手尚未确认
+
+    es.fail(0 /* CONNECTING: the browser is still retrying */)
+
+    expect(api.streaming.value).toBe(false)
+    expect(streaming.value).toBe(false)       // the ref the panel reads
+    expect(api.error.value).not.toBeNull()    // 读者被告知
+  })
+
+  it('treats a keepalive ping as proof the connection is up', async () => {
+    // 一个安静了 20 秒的 Pod 只发心跳。旧判据下它会被当成「从未确认过连接」
+    // 而在第一次瞬时抖动时被判成断开。
+    vi.spyOn(podsApi, 'historyLogs').mockResolvedValue(lines(2, 'A'))
+    const { api } = mountLogs(ref('prod'), ref('ns'), ref('a'))
+    await new Promise((r) => setTimeout(r, 10))
+    const es = FakeES.instances.at(-1)!
+    expect(api.connected.value).toBe(false)
+
+    es.emit('ping', '')
+
+    expect(api.connected.value).toBe(true)
+    expect(api.streaming.value).toBe(true)
+    expect(api.error.value).toBeNull()
+  })
+
+  it('stays quiet about a transient drop on a stream that was up', async () => {
+    // 已确认过的流遇到 CONNECTING 的 error，是浏览器在自己重连 —— 那不是
+    // 读者需要知道的事。只有 CLOSED 才说。
+    vi.spyOn(podsApi, 'historyLogs').mockResolvedValue(lines(2, 'A'))
+    const { api } = mountLogs(ref('prod'), ref('ns'), ref('a'))
+    await new Promise((r) => setTimeout(r, 10))
+    const es = FakeES.instances.at(-1)!
+    es.emit('log', [{ timestamp: '2026-01-01T00:00:00Z', content: 'x', container: 'c', severity: 'INFO' }])
+    await new Promise((r) => setTimeout(r, 180))
+    expect(api.connected.value).toBe(true)
+
+    es.fail(0)
+
+    expect(api.error.value).toBeNull()        // 还在重连，不打扰读者
+    expect(api.streaming.value).toBe(true)
+  })
+
+  it('says the stream is disconnected once the browser gives up on a live one', async () => {
+    vi.spyOn(podsApi, 'historyLogs').mockResolvedValue(lines(2, 'A'))
+    const streaming = ref(true)
+    const { api } = mountLogs(ref('prod'), ref('ns'), ref('a'), streaming)
+    await new Promise((r) => setTimeout(r, 10))
+    const es = FakeES.instances.at(-1)!
+    es.emit('ping', '')
+    expect(api.connected.value).toBe(true)
+
+    es.fail(2 /* CLOSED: the browser gave up */)
+
+    expect(api.streaming.value).toBe(false)
+    expect(streaming.value).toBe(false)
+    expect(api.error.value).not.toBeNull()
   })
 })
 
