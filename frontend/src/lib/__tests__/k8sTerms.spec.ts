@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { EXPLAINED_TERMS, hasExplanation } from '../k8sTerms'
 import { getI18n } from '@/i18n'
 
@@ -54,6 +56,17 @@ describe('K8s term explanations', () => {
     }
   })
 
+  // 清单原本只收 K8s 核心 reason，于是 `FindingPod` 点不开 —— 而它是本集群
+  // 500 条事件里的 10 条、仪表盘「最近活动」那张卡 8 行里的 7 行：仪表盘上
+  // 最显眼的那个词恰恰是没解释的那一个。
+  //
+  // 收录标准从此是「这个集群真的会出现什么」，而解释写的是核对过真实事件
+  // 之后的语义（正文「Couldn't find target pod pg-main-2」、对象
+  // `Backup/pg-main-daily-*`），不是猜一个听起来合理的意思。
+  it('covers the reason this cluster emits most on the dashboard', () => {
+    expect(hasExplanation('FindingPod')).toBe(true)
+  })
+
   it('lists every term only once', () => {
     expect(new Set(EXPLAINED_TERMS).size).toBe(EXPLAINED_TERMS.length)
   })
@@ -78,6 +91,25 @@ describe('K8s term explanations', () => {
     for (const term of EXPLAINED_TERMS) {
       const what = tr('en-US', `term.explain.${term}.what`)
       expect(/[\u4e00-\u9fff]/.test(what), `${term}.what still has Chinese`).toBe(false)
+    }
+  })
+
+  // DESIGN.md 和 PRODUCT.md 都写了「N 个词」，而那个 N 会漂：加了词就忘了改
+  // 文档，或者反过来。实测文档写的是 40 而清单已经有 40 个 —— 加一个就错了。
+  //
+  // 两份文档在仓库根（frontend/ 的上一级），所以是 `../`。
+  it('matches the count both documents claim', () => {
+    const docs = [
+      readFileSync(resolve('..', 'DESIGN.md'), 'utf8'),
+      readFileSync(resolve('..', 'PRODUCT.md'), 'utf8'),
+    ]
+    for (const doc of docs) {
+      // 两处写法不同：DESIGN.md 是「`lib/k8sTerms.ts` 只列收录了哪些词（41 个）」，
+      // PRODUCT.md 是「收录清单在 `lib/k8sTerms.ts`（41 个词）」。所以取
+      // 「k8sTerms.ts」后面最近的括号里的数字，而不是固定一种句式。
+      const m = doc.match(/k8sTerms\.ts`[^\n]{0,40}?[（(](\d+) 个/)
+      expect(m, 'no 「N 个词」 claim found in the document').not.toBeNull()
+      expect(Number(m![1]), 'the document claims a different term count').toBe(EXPLAINED_TERMS.length)
     }
   })
 })

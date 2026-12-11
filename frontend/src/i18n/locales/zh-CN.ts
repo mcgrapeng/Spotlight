@@ -103,11 +103,11 @@ export default {
     // 什么也没说。现在它是一份名次表，比较的那句话写在这里。
     restartLeadGap: '比第 2 名多 {count} 次',
     restartLeadTie: '与第 2 名持平',
-    // ponytail: 主位那 48px 放的是数字，数字后面跟一个单位。
+    // ponytail: 主位（`text-2xl md:text-3xl` = 24/30px）放的是数字，后面跟一个单位。
     unitBrokenPods: '个坏掉的 Pod',
     unitNotReadyNodes: '个节点未就绪',
     // 「最高」不是装饰：这一行说的是「N 个 Pod 需要人看一眼」（条目计数），
-    // 而主位上那个 48px 的数字是**单个 Pod 的最高重启次数**，不是这 N 个的
+    // 而主位上那个数字是**单个 Pod 的最高重启次数**，不是这 N 个的
     // 总和。不标出来，一行里就是两种度量语义。
     unitRestarts: '次重启 · 最高',
     unitWarningEvents: '个告警事件',
@@ -509,6 +509,10 @@ export default {
       ScalingReplicaSet: {
         what: "副本集被扩/缩容了，通常是 HPA 按指标触发的。",
         next: "想知道为什么缩容，去看 HPA 的指标和事件。",
+      },
+      FindingPod: {
+        what: "备份任务找不到它要备份的那个 Pod（CloudNativePG 的 Backup 对象发的，不是 K8s 核心事件）。",
+        next: "先看正文里点名的那个 Pod 还在不在：它被删了、重建了、或者名字改了，备份就会一直重试。确认目标 Pod 存在后，再看备份对象自己有没有写对目标。",
       },
     },
   },

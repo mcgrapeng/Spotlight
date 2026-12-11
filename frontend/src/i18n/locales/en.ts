@@ -399,6 +399,10 @@ export default {
         what: "The Secret used to pull images could not be read.",
         next: "Check that the imagePullSecrets referenced by the ServiceAccount exist.",
       },
+      FindingPod: {
+        what: "A backup job cannot find the pod it is meant to back up. Emitted by a CloudNativePG Backup object, not by Kubernetes itself.",
+        next: "Start with the pod the message names: if it was deleted, recreated, or renamed, the backup retries forever. Once that pod exists again, check that the Backup object points at the right target.",
+      },
       ImagePullBackOff: {
         what: "The image cannot be pulled; kubelet retries with a growing delay.",
         next: "Check the image name and tag, the pull credentials for a private registry, and the node's network path to the registry.",

@@ -43,9 +43,31 @@ const selected = computed(() =>
   props.options.find((o) => String(o.value) === String(props.modelValue ?? '')),
 )
 
+/**
+ * 弹层的宽度。
+ *
+ * **走 inline style，不走 Tailwind 的任意值类。** 之前是
+ * `` `w-[${props.popoverWidth}]` `` —— 运行时拼出来的类名，Tailwind 的 JIT
+ * 扫源码时看不到它，所以产物里没有这条规则。
+ *
+ * 它能工作**纯属巧合**：`LogViewer.vue` 里恰好有两处字面量 `w-[260px]`
+ * （两个 PopoverContent），被扫进了产物，于是 ClusterCombobox /
+ * NamespaceCombobox 这两个 `popover-width="260px"` 蹭到了那条规则。实测产物
+ * 里 `w-\[260px\]` 命中 1 次，而 AppSelect 的拼接类零命中。
+ *
+ * 也就是说：谁把那两处字面量改掉（或者 LogViewer 被拆出去），顶栏这两个
+ * 组合框的弹层就会静默掉回 `w-72`（288px）—— 没人会收到任何信号。
+ *
+ * inline style 不需要被扫描，所以它是对的：宽度是调用方给的一个值，不是一
+ * 个需要在设计系统里登记的 token。
+ */
+const popoverStyle = computed(() =>
+  props.popoverWidth ? { width: props.popoverWidth } : undefined,
+)
+
 const popoverClass = computed(() =>
   props.popoverWidth
-    ? `w-[${props.popoverWidth}] p-0`
+    ? 'p-0'
     : 'w-[var(--reka-popper-anchor-width)] min-w-[160px] p-0',
 )
 
@@ -100,6 +122,7 @@ function pick(o: AppSelectOption) {
     <PopoverContent
       align="start"
       :class="popoverClass"
+      :style="popoverStyle"
     >
       <Command :model-value="String(modelValue ?? '')">
         <CommandInput :placeholder="searchPlaceholder ?? t('select.search', { label: ariaLabel ?? '' })" />

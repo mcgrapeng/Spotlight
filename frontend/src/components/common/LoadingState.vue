@@ -4,24 +4,24 @@ import { useI18n } from 'vue-i18n'
 import { Loader2 } from '@lucide/vue'
 
 const { t } = useI18n()
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   message?: string
-  fullscreen?: boolean
-}>(), {
-  fullscreen: false,
-})
+}>()
 
 // ponytail: 同 EmptyState —— computed 而非 withDefaults default，切语言时不会留旧文案。
 const text = computed(() => props.message ?? t('state.loading'))
 </script>
 
 <template>
-  <!-- ponytail: LoadingState 视觉容器与 EmptyState/ErrorState 对齐 (Audit §12.5) -->
+  <!--
+    ponytail: LoadingState 视觉容器与 EmptyState/ErrorState 对齐 (Audit §12.5)。
+
+    `fullscreen` prop 删掉了 —— 全站零引用，而它给的是 `fixed inset-0 z-50`：
+    一个没人用的全屏遮罩，留在代码里下一个人会以为有地方在用它（而答案是
+    没有）。
+  -->
   <div
-    :class="[
-      'flex flex-col items-center justify-center gap-3',
-      fullscreen ? 'fixed inset-0 bg-background/80 z-50' : 'py-16',
-    ]"
+    class="flex flex-col items-center justify-center gap-3 py-16"
     role="status"
     aria-live="polite"
   >

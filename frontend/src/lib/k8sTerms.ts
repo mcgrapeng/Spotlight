@@ -67,6 +67,20 @@ export const EXPLAINED_TERMS: readonly string[] = [
   'SuccessfulDelete',
   'SawCompletedJob',
   'ScalingReplicaSet',
+
+  // —— 生态里最常见的非核心 reason ——
+  //
+  // k8sTerms 原来只收 K8s 自己发的 reason。但「收录清单按 K8s 发了什么」和
+  // 「按这个集群真的会出现什么」是两回事：实测本集群 500 条事件里
+  // `FindingPod` 有 10 条（全是同一个 Backup 的每日副本），而仪表盘「最近活动」
+  // 那张卡 8 行里有 7 行是它 —— 仪表盘上最显眼的那个词恰恰是点不开的那一个。
+  //
+  // 只收**已经核对过真实语义**的词：这个簇里 `FindingPod` 的正文是
+  // 「Couldn't find target pod pg-main-2, will retry in 30 seconds」，对象是
+  // `Backup/pg-main-daily-*`（CloudNativePG 的备份 CR），所以解释写的是
+  // 「备份找不到它要备份的那个 Pod」而不是猜一个听起来合理的意思。
+  // 没核对过的词仍然不收 —— 猜一个解释比不解释更糟。
+  'FindingPod',
 ]
 
 /**
