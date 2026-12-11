@@ -10,11 +10,15 @@ const STORAGE_KEY = STORAGE_KEYS.appThemeMode
  * 在**模块作用域**里跑（`const mode = ref(readStored())`），也就是
  * `main.ts` 的 `app.mount()` 之前。存储被禁用时 `localStorage.getItem`
  * 本身会抛 —— 那一抛就没有界面了，连「出错了」都画不出来。所以走
- * `safeStorage`：读不到就按「跟随系统」处理。
+ * `safeStorage`：读不到就按**暗色**处理。
+ *
+ * 缺省是 dark 不是 system。PRODUCT.md：「为凌晨三点设计。暗色是主场景
+ * 不是可选项」——而 `system` 对大多数首次运行就是浅色。跟随系统仍然是
+ * 一个显式可选档，只是不再是那个不选就落进去的档。
  */
 function readStored(): ThemeMode {
   const v = readItem('local', STORAGE_KEY)
-  return v === 'light' || v === 'dark' || v === 'system' ? v : 'system'
+  return v === 'light' || v === 'dark' || v === 'system' ? v : 'dark'
 }
 
 function systemPrefersDark(): boolean {

@@ -124,8 +124,12 @@ describe('NodesView 节点上限', () => {
   })
 
   it('上限用集群自己的 allocatable.pods', async () => {
+    // 原来断言的是卡片上的那句「/ 30 上限」。改成判定行之后上限就写在
+    // Pods 那个数字里（n / 上限），措辞变了，锁的东西没变：上限是这个
+    // 集群的 allocatable.pods（30），不是任何一个写死的 110。
     const w = await mountWith([node({ allocatable_pods: 30, pod_count: 31 })])
-    expect(w.text()).toContain('/ 30 上限')
+    expect(w.text()).toContain('31 / 30')
+    expect(w.text()).not.toContain('/ 110')
     expect(w.text()).toContain('超出节点上限 1 个')
   })
 

@@ -68,11 +68,16 @@ export function containerTone(c: ContainerFacts): ContainerTone {
 }
 
 /**
- * 一个 Pod 的判定：容器的判定优先，最坏优先。
+ * 一个 Pod 的容器轴判定：容器的判定优先，最坏优先。
  *
- * 列表的状态列和详情页的标题必须用**同一个**函数——同一个 Pod 在两处
- * 显示两个颜色（列表琥珀、详情绿），比任何一个单独的错误都更糟：凌晨
- * 三点的人从列表点进详情，第一眼看到的是绿色「运行中」。
+ * 这只是**两条轴里的一条**。完整的「这个 Pod 现在怎么样」在
+ * `@/lib/podVerdict` —— 那里把容器轴和重启轴折叠成一个答案，列表行底、
+ * 状态列、「只看待处理」、状态胶囊、详情页标题、诊断格子、排序权重全走它。
+ * 直接调这里的 podTone 会重演那个 bug：283 次重启、容器全就绪的 Pod
+ * 在仪表盘说要人看一眼，在列表却是平的。
+ *
+ * 仍然导出，因为容器轴本身有它的用处（「几个容器是好的」、状态点、
+ * 容器一句话描述都只需要它）。
  */
 export function podTone(
   containers: ContainerFacts[],
@@ -85,49 +90,6 @@ export function podTone(
     if (t === 'warning') worst = 'warning'
   }
   return worst
-}
-
-/**
- * 状态筛选：判定桶（error 坏了 / warning 需要人看一眼 / ok 正常）。
- *
- * 筛选必须走判定 —— phase 会撒谎：289 个 Pod 里 273 个是 Running，按 phase
- * 筛「失败」得 0 条，而唯一真正坏掉的那个就在 Running 里。判定只在前端
- * （podTone），所以筛选也在前端做：同一个筛选控件一半语义在服务端、一半
- * 在客户端，迟早对不上。
- *
- * phase 值（?status=Failed）是 Dashboard「去看看」的深链兼容路径，按字段
- * 匹配 —— 那张卡数的就是 phase=Failed，它的链接不能断。
- */
-export function podMatchesFilter(
-  p: { phase?: string; containers?: ContainerFacts[] },
-  filter: string,
-): boolean {
-  if (filter === 'all') return true
-  const tone = podTone(p.containers ?? [])
-  if (filter === 'error' || filter === 'warning') return tone === filter
-  if (filter === 'ok') return tone !== 'error' && tone !== 'warning'
-  return p.phase === filter
-}
-
-/**
- * 这个 Pod 要不要显示状态胶囊。
- *
- * 290 行里 273 个是 Running，每行一枚描边绿胶囊 —— 那是一面绿墙，把真正
- * 坏掉的那几个埋在几页之外。凌晨三点扫这一列，异常该自己跳出来。
- *
- * 所以「健康且在跑」的 Pod 不出声：胶囊只在有话可说时出现 —— 判定偏离
- * 健康（坏了/要人看一眼），或者 phase 不是 Running（等待中、已成功，
- * 这些同样是读者要读的事实）。判定从不下场：读不到容器状态时显示胶囊，
- * 不装作一切正常。
- */
-export function podNeedsStatusChip(p: {
-  phase?: string
-  containers?: ContainerFacts[]
-}): boolean {
-  const containers = p.containers ?? []
-  if (!containers.length) return true
-  if (p.phase !== 'Running') return true
-  return containers.some((c) => containerTone(c) !== 'success')
 }
 
 export function containerDotClass(c: ContainerFacts): string {

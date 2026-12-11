@@ -181,7 +181,7 @@ describe('PodDetailView', () => {
   it('gives the pod name a one-line, monospace treatment so it cannot eat the log', async () => {
     // 390px 下 Pod 名折 5 行，日志只剩 3 行 —— 这个页面是 log-first 的，
     // 标题区必须让位。名字是字面量（读者要拿去敲 kubectl），按 DESIGN.md
-    // 用等宽。病历条只有一行，所以名字截断到一行（原来是两行）。
+    // 用等宽，且只占一行。
     const wrapper = mount(PodDetailView, {
       global: { stubs: { RouterLink: RouterLinkStub }, plugins: [i18n, createPinia()] },
     })
@@ -191,6 +191,7 @@ describe('PodDetailView', () => {
     expect(h1.classes()).toContain('font-mono')
     expect(h1.classes()).toContain('truncate')
   })
+
 })
 
 describe('PodDetailView failure reporting', () => {
@@ -243,23 +244,70 @@ describe('PodDetailView failure reporting', () => {
     expect(group.attributes('aria-label')).toContain('CrashLoopBackOff')
   })
 
-  it('puts the failure verdict in the chart strip, not the phase', async () => {
+  it('shows the field and the verdict side by side — neither replaces the other', async () => {
     // phase 会撒谎：一个 CrashLoopBackOff 的 Pod，phase 仍然是 Running。
     // 病历条是读者第一眼看到的东西，它不能是一片绿。
+    //
+    // 但 phase 原文也不能消失 —— 读者要复制 `Running` 去敲 kubectl。
+    // 所以两句话同时在：字段说什么（Running）、判定说什么
+    // （CrashLoopBackOff），以及判定给字段上的色。
     //
     // 标签不带容器名：390px 上「redis · CrashLoopBackOff」是 165px，
     // 加上两个 40px 的按钮就把标题挤成 0 宽（实测过）。哪个容器坏了
     // 由事实条的容器组说。
     const wrapper = await mountWith(CRASH_LOOPING)
-    const strip = wrapper.find('h1').element.parentElement as HTMLElement
+    const strip = wrapper.find('h1').element.closest('.flex-wrap') as HTMLElement
     expect(strip).toBeTruthy()
+    // 字段原文还在。
+    expect(strip.textContent).toContain('运行中 Running')
+    // 判定也在。
     expect(strip.textContent).toContain('CrashLoopBackOff')
-    // The phase pill is replaced, not joined by a green "Running".
-    expect(strip.textContent).not.toContain('运行中')
-    // No container name in the headline chip — that is what made it 165px.
-    const chip = [...strip.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'CrashLoopBackOff')
+    // phase 胶囊不再是绿色安慰剂：判定是 error，它就跟着是红的。
+    const pill = [...strip.querySelectorAll('span')].find(
+      (s) => s.textContent?.trim() === '运行中 Running',
+    )
+    expect(pill).toBeTruthy()
+    expect(pill!.className).toContain('text-error')
+    expect(pill!.className).not.toContain('text-success')
+    // 判定芯片不带容器名。
+    const chip = [...strip.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'CrashLoopBackOff',
+    )
     expect(chip).toBeTruthy()
     expect(chip!.textContent).not.toContain('redis')
+  })
+
+  it('says 频繁重启 when only the restart axis is loud, with the phase still beside it', async () => {
+    // B 方案的另一半：283 次重启、容器全就绪、phase=Running。
+    // 修复前这一行只有一颗绿色的「运行中 Running」—— 正是 PRODUCT.md
+    // 开头指责 Kubernetes Dashboard 的那句话。现在判定说话，字段不撒谎。
+    const wrapper = await mountWith({
+      ...CRASH_LOOPING,
+      restart_count: 283,
+      containers: [{ name: 'app', image: 'app:1', ready: true, state: 'running', reason: null }],
+    })
+    const strip = wrapper.find('h1').element.closest('.flex-wrap') as HTMLElement
+    expect(strip.textContent).toContain('运行中 Running') // 字段
+    expect(strip.textContent).toContain('频繁重启') // 判定
+    const pill = [...strip.querySelectorAll('span')].find(
+      (s) => s.textContent?.trim() === '运行中 Running',
+    )
+    expect(pill!.className).toContain('text-warning')
+    expect(pill!.className).not.toContain('text-success')
+  })
+
+  it('keeps both ends of a long name on that one line, so two pods stay tellable apart', async () => {
+    // 同一个 ReplicaSet 的两个 Pod 只差尾巴。CSS 的 truncate 打在末尾，
+    // 两条都变成 `fab-agent-…` —— 读者看不出自己在读谁的日志。一行之内
+    // 保住两端（DESIGN.md：窄屏名字那行保住身份串），完整名字在 title 里。
+    const name = 'fab-agent-chart-54d6cdc684-tf5xl'
+    const wrapper = await mountWith({ ...CRASH_LOOPING, name })
+    const h1 = wrapper.find('h1')
+    const shown = h1.text()
+    expect(shown).toContain('54d6cdc684') // rs 哈希
+    expect(shown).toContain('tf5xl') // pod 哈希 —— 两个 Pod 的分野
+    expect(shown.length).toBeLessThanOrEqual(36)
+    expect(h1.attributes('title')).toBe(name) // 完整名字没丢
   })
 
   it('surfaces the pod-level reason separately from the container verdict', async () => {

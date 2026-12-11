@@ -627,7 +627,7 @@ watch(groups, () => {
             // 的弱。而且琥珀在这个产品里已经定义为「需要处理」，让一个控件
             // 染上它会污染语义。Warning 的身份由常驻的三角图标承担。
             typeFilter === tab
-              ? 'bg-foreground text-background border-foreground'
+              ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground border-foreground dark:border-accent'
               : 'bg-background text-muted-foreground border-border hover:bg-muted/40',
           )"
         >

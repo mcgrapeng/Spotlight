@@ -112,6 +112,16 @@ export default {
     frequentRestarts: '频繁重启',
     frequentRestartsEmpty: '无',
   },
+  // ponytail: 判定的词汇只住在这里，一个事实一个说法。
+  //
+  // 「频繁重启」这个判断原来只在 dashboard 的名次表标题上，于是同一个
+  // 事实在详情页说不出口——只能拿字段（「运行中 Running」）代替判定。
+  // 现在两个地方都从这里取字，它们不可能写岔。
+  verdict: {
+    frequentRestarts: '频繁重启',
+    // 重启轴的判定芯片的读屏名：光说「频繁重启」不说是多少次。
+    frequentRestartsLabel: '频繁重启：已重启 {count} 次，需要人看一眼',
+  },
   // ponytail: phase 是 K8s API 的字段值，kubectl 的 STATUS 列写的就是
   // Running / Pending / Failed / Succeeded。值班的人同时盯着 kubectl 面板和
   // Culprit 面板，术语对不上是真实的认知成本；但全中文又让他在 kubectl
@@ -597,6 +607,10 @@ export default {
     scopeLabel: '范围：',
     analyzeFailed: '分析失败',
     noProvider: '请先在「AI 设置」中配置并启用一个模型',
+    // 配好之后能得到什么 —— 这两种问题的上下文来源不同（PRODUCT.md）：
+    // 集群级的发集群快照，Pod 日志级的发日志片段。写在这里，让「去配置」
+    // 这个动作值不值得做一眼可见。
+    noProviderHint: '配好之后，这里能带集群上下文回答「哪个 Pod 在反复重启」，或带日志片段回答「它为什么起不来」。',
     askTimeout: '请求超时，模型没有在时限内返回',
     askNoActiveCluster: '还没有选中的集群',
     logAnalysisTitle: 'AI 日志分析',

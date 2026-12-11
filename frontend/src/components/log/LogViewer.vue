@@ -2752,7 +2752,7 @@ const helpRows = computed(() => [
         :class="cn(
           'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast active:bg-muted/60 touch-target',
           selectedContainer === null
-            ? 'border-foreground bg-foreground text-background'
+            ? 'border-foreground dark:border-accent bg-foreground text-background dark:bg-accent dark:text-accent-foreground'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
         )"
         @click="selectedContainer = null"
@@ -2771,7 +2771,7 @@ const helpRows = computed(() => [
         :class="cn(
           'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast active:bg-muted/60 max-w-[180px] truncate',
           selectedContainer === c
-            ? 'border-foreground bg-foreground text-background'
+            ? 'border-foreground dark:border-accent bg-foreground text-background dark:bg-accent dark:text-accent-foreground'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
         )"
         @click="selectedContainer = c"
@@ -2799,7 +2799,7 @@ const helpRows = computed(() => [
         :class="cn(
           'inline-flex items-center gap-1.5 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs touch-target',
           minSeverity === 0
-            ? 'border-foreground bg-foreground text-background'
+            ? 'border-foreground dark:border-accent bg-foreground text-background dark:bg-accent dark:text-accent-foreground'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
         )"
         @click="setSeverity(0)"
@@ -2817,7 +2817,7 @@ const helpRows = computed(() => [
         :class="cn(
           'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs touch-target',
           minSeverity === chip.rank
-            ? 'border-foreground bg-foreground text-background'
+            ? 'border-foreground dark:border-accent bg-foreground text-background dark:bg-accent dark:text-accent-foreground'
             : cn(
                 'border-transparent hover:bg-accent hover:text-foreground',
                 SEV_CLASS[chip.bucket] ?? 'text-muted-foreground',
@@ -2852,7 +2852,7 @@ const helpRows = computed(() => [
         :class="cn(
           'inline-flex items-center gap-1 px-2 py-0.5 min-h-6 rounded-md border transition-colors ease-app dur-fast active:bg-muted/60 text-xs touch-target',
           unknownOnly
-            ? 'border-foreground bg-foreground text-background'
+            ? 'border-foreground dark:border-accent bg-foreground text-background dark:bg-accent dark:text-accent-foreground'
             : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
         )"
         @click="toggleUnknownOnly()"
@@ -2916,7 +2916,7 @@ const helpRows = computed(() => [
           :class="cn(
             'inline-flex items-center gap-1 min-h-7 px-1.5 rounded-l-md rounded-r-none border-r border-input/60 text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            regexMode ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+            regexMode ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
           )"
           @click="regexMode = !regexMode"
         >
@@ -2931,7 +2931,7 @@ const helpRows = computed(() => [
           :class="cn(
             'inline-flex items-center gap-1 min-h-7 px-1.5 rounded-r-md rounded-l-none text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            caseSensitive ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+            caseSensitive ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
           )"
           @click="caseSensitive = !caseSensitive"
         >
@@ -3013,7 +3013,7 @@ const helpRows = computed(() => [
         @click="clearSearch"
         :class="cn(
           'inline-flex items-center gap-1.5 px-2 py-0.5 min-h-6 rounded-md border text-xs font-medium transition-colors ease-app dur-fast shrink-0 touch-target-y',
-          'border-foreground bg-foreground text-background',
+          'border-foreground dark:border-accent bg-foreground text-background dark:bg-accent dark:text-accent-foreground',
         )"
         :title="t('log.traceFilterTitle')"
       >
@@ -3802,10 +3802,20 @@ const helpRows = computed(() => [
     -->
     <div class="sr-only" aria-live="polite" aria-atomic="true">{{ liveMessage }}</div>
 
-    <!-- Status bar -->
-    <div class="px-3 py-1.5 border-t border-border bg-muted text-xs text-muted-foreground flex justify-between items-center shrink-0 font-sans">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="tabular-nums">
+    <!--
+      Status bar.
+
+      窄屏原来两组控件互压：`实时` 被挾成竖排两个字，`自动跟随 ⌄` 盖住
+      `加载更早（最多 50…`。根因是没有 flex-wrap，而各个短语又是会折行的
+      flex 项。
+
+      现在容器能折行、短语不折行（whitespace-nowrap）：390px 下它们竖着
+      堆起来，谁也不盖谁。DESIGN.md：手机上一块区域随内容长高，而不是让
+      东西叠在东西上。
+    -->
+    <div class="px-3 py-1.5 border-t border-border bg-muted text-xs text-muted-foreground flex flex-wrap justify-between items-center gap-x-2 gap-y-1 shrink-0 font-sans">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+        <span class="tabular-nums whitespace-nowrap">
           <span class="text-foreground font-medium">{{ displayedLines.length.toLocaleString() }}</span>
           <span v-if="appliedSearch || minSeverity > 0"> / {{ lines.length.toLocaleString() }}</span>
           {{ t('log.linesUnit') }}
@@ -3821,7 +3831,7 @@ const helpRows = computed(() => [
              measured 4.17:1 on the dark bar's surface, under the 4.5 AA
              floor. -->
         <span aria-hidden="true">·</span>
-        <span class="shrink-0" :title="t('log.localTimeHint')">
+        <span class="shrink-0 whitespace-nowrap" :title="t('log.localTimeHint')">
           {{ t('log.localTime', { tz: tzShort() }) }}
         </span>
         <!--
@@ -3830,19 +3840,19 @@ const helpRows = computed(() => [
         -->
         <template v-if="windowLines">
           <span aria-hidden="true">·</span>
-          <span class="shrink-0">{{ t('log.windowFull', { lines: windowLines.toLocaleString() }) }}</span>
+          <span class="shrink-0 whitespace-nowrap">{{ t('log.windowFull', { lines: windowLines.toLocaleString() }) }}</span>
           <Button
             v-if="canLoadEarlier"
             variant="ghost"
             size="xs"
-            class="h-6 px-1.5 text-xs touch-target"
+            class="h-6 px-1.5 text-xs touch-target whitespace-nowrap"
             @click="emit('load-earlier')"
           >
             {{ t('log.loadEarlier') }}
           </Button>
         </template>
       </div>
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <!--
           四种状态，不是两种；顺序在 `logStreamState()` 里，不在这里。
 
@@ -3851,22 +3861,23 @@ const helpRows = computed(() => [
           「工具断了」。而 403 既不是暂停也不是断开：重试不会授予权限，而
           「连接已断开」会把读者引去查网络，方向是错的。
         -->
-        <span v-if="streamState === 'denied'" class="flex items-center gap-1 text-error">
+        <!-- 状态短语不折行：`实时` 曾被挾成竖排两个字，那是两个汉字而不是一个词。 -->
+        <span v-if="streamState === 'denied'" class="flex items-center gap-1 text-error whitespace-nowrap">
           <span class="h-1.5 w-1.5 rounded-full bg-error" />
           {{ t('log.denied') }}
         </span>
-        <span v-else-if="streamState === 'disconnected'" class="flex items-center gap-1 text-error">
+        <span v-else-if="streamState === 'disconnected'" class="flex items-center gap-1 text-error whitespace-nowrap">
           <span class="h-1.5 w-1.5 rounded-full bg-error" />
           {{ t('log.disconnected') }}
         </span>
-        <span v-else-if="streamState === 'live'" class="flex items-center gap-1 text-success">
+        <span v-else-if="streamState === 'live'" class="flex items-center gap-1 text-success whitespace-nowrap">
           <span class="h-1.5 w-1.5 rounded-full bg-success" :class="livePulse ? 'animate-pulse' : ''" />
           {{ t('log.live') }}
         </span>
-        <span v-else class="text-warning">{{ t('log.paused') }}</span>
+        <span v-else class="text-warning whitespace-nowrap">{{ t('log.paused') }}</span>
         <span class="hidden sm:inline text-muted-foreground">·</span>
-        <span v-if="!autoFollow">{{ t('log.scrollHint') }}</span>
-        <span v-else>{{ t('log.autoFollow') }} <ChevronDown :size="12" :stroke-width="2" class="inline -mb-px" /></span>
+        <span v-if="!autoFollow" class="whitespace-nowrap">{{ t('log.scrollHint') }}</span>
+        <span v-else class="whitespace-nowrap">{{ t('log.autoFollow') }} <ChevronDown :size="12" :stroke-width="2" class="inline -mb-px" /></span>
       </div>
     </div>
 

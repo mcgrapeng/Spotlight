@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { podTone } from '@/lib/container'
+import { podVerdictRank } from '@/lib/podVerdict'
 import type { PodOut } from '@/api/types'
 
 export type PodSortKey = 'name' | 'namespace' | 'phase' | 'containers' | 'restarts' | 'node' | 'age'
@@ -28,10 +28,10 @@ export function parseAgeToMinutes(age: string | null | undefined): number {
   return total
 }
 
-/** 判定的严重度：坏了 > 要人看一眼 > 正常。 */
+/** 判定的严重度：坏了 > 要人看一眼 > 正常。
+ *  走 Pod 级判定（容器 + 重启两条轴），和列表行底、状态列同一个答案。 */
 function verdictRank(p: PodOut): number {
-  const tone = podTone(p.containers ?? [])
-  return tone === 'error' ? 2 : tone === 'warning' ? 1 : 0
+  return podVerdictRank(p)
 }
 
 function readyCount(p: PodOut): number {

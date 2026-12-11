@@ -35,7 +35,7 @@ const TIERS: Array<{ key: PodDensity; lines: number }> = [
         'inline-flex items-center justify-center gap-[2px] size-7 rounded-md transition-colors ease-app dur-fast active:bg-muted/60 touch-target',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         props.modelValue === tier.key
-          ? 'bg-foreground text-background'
+          ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground'
           : 'text-muted-foreground hover:text-foreground',
       )"
       @click="emit('update:modelValue', tier.key)"

@@ -698,15 +698,39 @@ const recentActivity = computed(() => {
                 这是事件的 reason，和事件页那枚是同一个词。事件页那枚可以
                 点开看解释，这枚不能——同样的外观、不同的行为，读者只能
                 靠试才知道哪个能点。统一走 ReasonChip。
+
+                同时它不能截断。Raw Term Rule：reason 是 K8s 的字段值，
+                读者要能把它原样复制去敲 kubectl / 去搜。之前这里套了
+                `max-w-[180px] truncate`，于 390px 上把
+                `FailedToRetrieveImagePullSecret` 切成
+                `FailedToRetrieveImagePull…` —— 看到的词敲不出来。
+
+                宽度其实有的是：同一行的 pod 名在窄屏本来就是 w-full 独占
+                一行（见下一行的 max-sm:pl-[108px]），芯片那行只剩图标、
+                时间和芯片自己。
+
+                极长的词在窄屏换行而不是被切：chip.ts 的 `whitespace-nowrap`
+                是给「运行中 Running」这种双词徽章定的（折行后读起来像两个
+                标签），而单个标识符断行仍然是同一个标识符，不产生歧义。
+                一个词宁可折行，也不能少一个字符。
               -->
               <ReasonChip
                 :term="item.label"
                 :context="item.pod"
                 size="xs"
                 tone="neutral"
-                class="shrink-0 max-w-[180px] sm:max-w-none truncate font-mono text-foreground"
+                class="shrink-0 max-w-full font-mono text-foreground max-sm:whitespace-normal max-sm:break-all"
               />
-              <span class="w-full sm:w-auto sm:flex-1 min-w-0 truncate font-mono text-xs max-sm:pl-[108px]">{{ item.pod }}</span>
+              <!--
+                pod 名也不截断：它和 reason 一样是读者要拿去敲 kubectl 的字面量，
+                而 `lumen-pg/pg-main-daily-202612…` 丢了尾部 —— 同一个工作负载
+                滚动一次就换尾，截了尾就认不出是哪一次。
+
+                窄屏它本来就在自己那一行（w-full + 左侧 108px 缩进对齐时间），
+                所以换行不推挤任何东西；sm 以上才与芯片同行，那时让芯片先占位、
+                它去截断（min-w-0 truncate 仍在，作为兑底）。
+              -->
+              <span class="w-full sm:w-auto sm:flex-1 min-w-0 font-mono text-xs max-sm:pl-[108px] max-sm:break-all sm:truncate">{{ item.pod }}</span>
             </li>
           </ol>
         </CardContent>
@@ -717,7 +741,7 @@ const recentActivity = computed(() => {
         <CardContent class="p-4">
           <h2 class="text-base font-semibold mb-3 flex items-center gap-2">
             <AlertTriangle :size="16" :stroke-width="1.75" />
-            {{ t('dashboard.frequentRestarts') }}
+            {{ t('verdict.frequentRestarts') }}
           </h2>
           <EmptyState
             v-if="noisyRestarts.length === 0"

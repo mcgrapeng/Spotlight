@@ -17,7 +17,13 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import { cn } from '@/lib/utils'
-import { containerDotClass, containerStateText, containerTone, podMatchesFilter, podNeedsStatusChip, podTone } from '@/lib/container'
+import { containerDotClass, containerStateText, containerTone } from '@/lib/container'
+import {
+  podMatchesFilter,
+  podNeedsAttention,
+  podNeedsStatusChip,
+  podVerdictTone,
+} from '@/lib/podVerdict'
 import type { ChipTone } from '@/lib/chip'
 import { restartTone } from '@/lib/restart'
 import { usePodList } from '@/composables/usePodList'
@@ -187,17 +193,21 @@ const subtitle = computed(() => {
 // times per row inside the template — for 100 rows × 4 = 400 calls/render.
 // Now: 2 calls per row in computed, 0 in template.
 /**
- * 状态列的色调：容器的判定优先于 phase。
+ * 状态列的色调：**Pod 级判定**，不是容器级。
  *
  * phase=Running 的 Pod 可能一塌糊涂——就绪探针挂了 62 天，它照样是
  * Running（K8s 的 phase 只说「至少一个容器在跑」）。凌晨三点扫这一列
  * 是最高频的动作，它必须承载判定，而不是字段。
  *
- * 最坏优先：任何容器坏了就是红的；只是没就绪是琥珀；全好才用 phase
- * 自己的颜色。
+ * 两条轴折叠：容器（坏了 / 没就绪）+ 重启次数（>= 10）。之前这里只读
+ * 容器轴，于是 283 次重启、容器全就绪的 Pod 在仪表盘说「频繁重启」、
+ * 在这一列却是平的，连「只看待处理」都捞不到它。现在同一个函数说同一件事。
+ *
+ * 最坏优先：任何容器坏了就是红的；只是没就绪或重启太多是琥珀；全好才
+ * 留下 phase 自己的颜色。
  */
-function statusTone(p: PodOut): ChipTone | undefined {
-  return podTone(p.containers ?? [])
+function statusTone(p: PodOut) {
+  return podVerdictTone(p)
 }
 
 // ponytail: 「几个容器是好的」和「这个容器坏了」必须用同一套判定。
@@ -258,7 +268,7 @@ const attentionCount = computed(() => data.value.items.filter(needsAttention).le
 // CrashLoopBackOff 芯片（实测 rgb(239,97,97)）。底色的作用是让扫视时
 // 坏掉的几行连成一片，不是盖过芯片。
 function rowClass(p: PodOut) {
-  const tone = podTone(p.containers ?? [])
+  const tone = podVerdictTone(p)
   if (tone === 'error') return 'bg-error/10 hover:bg-error/15'
   if (tone === 'warning') return 'bg-warning/10 hover:bg-warning/15'
   return 'hover:bg-muted/40'
@@ -310,10 +320,9 @@ const attentionOnly = computed<boolean>({
   },
 })
 
-/** 判定是 error 或 warning 的才算「待处理」。 */
+/** 判定说了话（坏了 / 要人看一眼 / 重启太多）就算「待处理」。 */
 function needsAttention(p: PodOut): boolean {
-  const tone = podTone(p.containers ?? [])
-  return tone === 'error' || tone === 'warning'
+  return podNeedsAttention(p)
 }
 
 // ponytail: 排序 + 密度。
@@ -953,7 +962,7 @@ const emptyDescription = computed(() => {
                     健康且在跑的 Pod 不出声：290 行里 273 行都是它，每行
                     一枚描边绿胶囊就是一面绿墙，把真正要看的几个埋了。
                     有话可说时（判定偏离健康，或 phase 不是 Running）才
-                    显示。判定见 lib/container.ts 的 podNeedsStatusChip。
+                    显示。判定见 lib/podVerdict.ts 的 podNeedsStatusChip。
                   -->
                   <PodStatusPill
                     v-if="podNeedsStatusChip(row)"
@@ -973,6 +982,20 @@ const emptyDescription = computed(() => {
                     tone="error"
                     size="sm"
                   />
+                  <!--
+                    健康行也要给一个「无事」的标记。
+
+                    什么都不画时，20 个空格子挂在活的「状态」表头下，第
+                    一次看这表的人读到的是「这表坏了」——「绿墙」的修复
+                    矫枉过正成了「幽灵列」。一枚中性破折号说「这里没新闻」，
+                    不是说「这里缺东西」。不出声仍然是对的（不画绿胶囊），
+                    但不出声和空着不是一回事。
+                  -->
+                  <span
+                    v-if="!podNeedsStatusChip(row) && !row.reason"
+                    class="text-muted-foreground/60 tabular-nums"
+                    aria-hidden="true"
+                  >—</span>
                 </div>
               </td>
               <td :class="densityClass.cell">
@@ -1073,6 +1096,12 @@ const emptyDescription = computed(() => {
               :phase="row.phase"
               :tone-override="statusTone(row)"
             />
+            <!-- 健康行的「无事」标记，和桌面表格同一句话。 -->
+            <span
+              v-else
+              class="text-muted-foreground/60 tabular-nums"
+              aria-hidden="true"
+            >—</span>
           </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span class="font-mono">{{ row.namespace }}</span>

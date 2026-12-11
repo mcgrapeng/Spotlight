@@ -96,6 +96,13 @@ export default {
     frequentRestarts: 'Frequent restarts',
     frequentRestartsEmpty: 'None',
   },
+  // ponytail: verdict vocabulary lives here only — one fact, one wording.
+  // See zh-CN.ts. These are the interface's own judgements, not K8s field
+  // values, so the English locale says them in English.
+  verdict: {
+    frequentRestarts: 'Frequent restarts',
+    frequentRestartsLabel: 'Frequent restarts: restarted {count} times, needs a look',
+  },
   // ponytail: see zh-CN.ts. The phase names are K8s API field values — the
   // same words kubectl prints — so the English locale keeps them verbatim.
   phase: {
@@ -589,6 +596,9 @@ export default {
     scopeLabel: 'Scope:',
     analyzeFailed: 'The analysis failed',
     noProvider: 'Configure and enable a model in AI settings first',
+    // What it does once configured — PRODUCT.md names these two questions,
+    // and their context sources differ (a cluster snapshot vs a log excerpt).
+    noProviderHint: 'Once configured, it can answer “which pod keeps restarting” with cluster context, or “why will not it start” with a log excerpt.',
     askTimeout: 'The request timed out — the model did not answer in time',
     askNoActiveCluster: 'No cluster is selected',
     logAnalysisTitle: 'AI log analysis',

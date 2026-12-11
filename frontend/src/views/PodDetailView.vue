@@ -22,9 +22,28 @@ import ErrorState from '@/components/common/ErrorState.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
 import { readApiError } from '@/lib/apiError'
-import { workloadPrefix } from '@/lib/podName'
+import { shortenMiddle, workloadPrefix } from '@/lib/podName'
+
+/**
+ * 病历条上显示的名字：一行，但保住两端。
+ *
+ * `truncate` 打在末尾会把两个只差尾巴的 Pod 变成同一个 `fab-agent-…`；
+ * 换行则会把日志挤没（390px 实测名字折 5 行时日志只剩 3 行）。
+ * shortenMiddle 在一行内把 rs 哈希和 pod 哈希都留下。完整名字在 title
+ * 和「详情」页签里。
+ *
+ * 36 是字符预算：14px 等宽 ≈ 8.4px/字，302px < 318px（390px 减去侧距
+ * 和返回键后那一行的宽度），不会触发 CSS 的二次截断。
+ */
+const nameShown = computed(() => shortenMiddle(pod.value?.name ?? '', 36))
 import { cn, formatNumber } from '@/lib/utils'
-import { containerDotClass, containerTone, podTone } from '@/lib/container'
+import { containerDotClass, containerTone } from '@/lib/container'
+import {
+  podAcuityClass,
+  podVerdictKind,
+  podVerdictTone,
+} from '@/lib/podVerdict'
+import StatusChip from '@/components/common/StatusChip.vue'
 import { restartTextClass } from '@/lib/restart'
 import dayjs from '@/utils/dayjs'
 import type { PodOut, LogLineOut, EventOut } from '@/api/types'
@@ -89,22 +108,21 @@ const podReason = computed(() => pod.value?.reason ?? null)
 const verdictLabel = computed(() => brokenContainers.value[0]?.reason ?? null)
 
 /**
- * 标题区胶囊的色调：与 Pod 列表的状态列**同一个**判定。
+ * 标题区的判定：与 Pod 列表的状态列、dashboard 的英雄行**同一个**函数。
  *
- * 之前这里只看「有没有容器坏了」，于是「在跑但没就绪」的 Pod 在列表里
- * 是琥珀、在详情页是绿色——同一个 Pod 两个颜色。凌晨三点从列表点进详情，
- * 第一眼看到的是绿色「运行中」。
+ * 之前这里只读容器轴（podTone），于是两条轴对同一个问题给出两个答案：
+ * dashboard 说 283 次重启的 Pod「需要人看一眼」，而这一行在同一个病历条上
+ * 给出绿色的「运行中 Running」加一个琥珀色的「重启 283」。凌晨三点从
+ * 列表点进详情，第一眼看到的是绿色「运行中」——而那正是 PRODUCT.md
+ * 开头那句指责 Kubernetes Dashboard 的话。
  */
-const verdictTone = computed(() => podTone(pod.value?.containers ?? []))
+const verdictTone = computed(() => podVerdictTone(pod.value ?? {}))
+
+/** 判定是哪一条轴说了话：决定旁边的芯片说哪句。 */
+const verdictKind = computed(() => podVerdictKind(pod.value ?? {}))
+
 /** The pod's acuity cell — the same four colours the log rows use. */
-const podAcuityCell = computed(() => {
-  const t = verdictTone.value
-  if (t === 'error') return 'bg-error'
-  if (t === 'warning') return 'bg-warning'
-  // podTone returns undefined when every container is healthy — that is the
-  // "stable" case, so the cell is green, not "unknown grey".
-  return 'bg-success'
-})
+const podAcuityCell = computed(() => podAcuityClass(pod.value ?? {}))
 
 /**
  * 容器状态的读屏文本：每个容器的名字 + 状态 + 原因。
@@ -496,16 +514,51 @@ function searchByName() {
       自己补 12px 侧距。日志舞台则是全出血的 —— 长行一路顶到视口右缘。
     -->
     <div class="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-border shrink-0">
-      <Button variant="ghost" size="xs" class="touch-target" @click="back" :aria-label="t('pod.backToPods')">
-        <template #icon>
-          <ArrowLeft :size="14" :stroke-width="1.75" />
-        </template>
-      </Button>
-      <!-- 页面标题是 h1：视觉上它只是病历条里的一个名字，但读屏的大纲要它。 -->
-      <h1 class="font-mono text-sm font-semibold text-foreground truncate min-w-0 flex-1 sm:flex-initial">{{ pod.name }}</h1>
-      <span class="acuity-cell" :class="podAcuityCell" aria-hidden="true" />
+      <!--
+        窄屏身份行：名字那行保住身份串（DESIGN.md 213）。
+
+        这一行只做一件事：让读者知道他在读谁的日志。名字是字面量（要拿去
+        敲 kubectl），等宽；一行内保住两端（见 nameShown）。sm 以上这一行
+        与判定、页签、动作合成一行。
+      -->
+      <div class="flex items-center gap-2 min-w-0 basis-full sm:basis-auto sm:flex-1">
+        <Button variant="ghost" size="xs" class="touch-target shrink-0" @click="back" :aria-label="t('pod.backToPods')">
+          <template #icon>
+            <ArrowLeft :size="14" :stroke-width="1.75" />
+          </template>
+        </Button>
+        <!-- 页面标题是 h1：视觉上它只是病历条里的一个名字，但读屏的大纲要它。
+             title 常给完整名字 —— 显示的是保两端的缩短版。 -->
+        <h1
+          class="font-mono text-sm font-semibold text-foreground min-w-0 truncate"
+          :title="pod.name"
+        >{{ nameShown }}</h1>
+      </div>
+      <span class="acuity-cell shrink-0" :class="podAcuityCell" aria-hidden="true" />
+      <!--
+        字段原文和判定**并置**，不互相顶替。
+
+        phase 是 K8s 的字段值，读者要复制 `Running` 去敲 kubectl，所以它
+        一直在这。但它自己不作判断 —— toneOverride 是判定的颜色：283 次
+        重启、容器全就绪的 Pod，phase 仍然是 Running，胶囊是琥珀的。
+
+        旁边那枚芯片说判定「为什么」：容器坏了就说容器的 reason
+        （CrashLoopBackOff / OOMKilled，原样，可拿去搜），只有重启多就
+        说「频繁重启」。
+
+        之前这两个是 v-if / v-else：有 reason 时 phase 胶囊直接消失（kubectl
+        那半边没了），没 reason 时判定那半边没了，只剩一颗绿色的「运行中」
+        —— 正是「Dashboard 却在报告它 Running」那句话。两句话本来就该同时在。
+      -->
+      <PodStatusPill :phase="pod.phase" :tone-override="verdictTone" class="shrink-0" />
       <ReasonChip v-if="verdictLabel" :term="verdictLabel" tone="error" size="xs" />
-      <PodStatusPill v-else :phase="pod.phase" :tone-override="verdictTone" />
+      <StatusChip
+        v-else-if="verdictKind === 'restarts'"
+        tone="warning" size="xs"
+        :label="t('verdict.frequentRestarts')"
+        :title="t('verdict.frequentRestartsLabel', { count: pod.restart_count })"
+        class="shrink-0"
+      />
       <span class="hidden xl:inline text-xs text-muted-foreground font-mono truncate">
         {{ pod.namespace }} · {{ pod.node || t('pod.unscheduled') }}
       </span>

@@ -784,16 +784,27 @@ const citedExcerpt = computed<string>(() => {
       </div>
 
       <div class="flex-1 overflow-auto p-4 space-y-4">
-        <!-- No model configured: the panel cannot do anything without one. -->
+        <!--
+          「还没配模型」是**状态**，不是错误。
+
+          原来它是一条琥珀告警（role="alert"）：把「还没做」画成「出错了」，
+          而凌晨三点的读者会以为是自己操作失败。而它是全新安装打开这个面板
+          时看到的第一样东西 —— 按峰终定律，「并告诉你为什么」这句承诺的
+          最后一次印象不该是一条配置警告。
+
+          所以它现在是中性的，并说清配好之后能得到什么（PRODUCT.md 里写
+          的那两种问题），然后只给一个动作。告警色只留给真出了错的时刻。
+        -->
         <div
           v-if="noProvider"
-          class="flex items-start gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning"
-          role="alert"
+          class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+          role="status"
         >
-          <AlertTriangle :size="14" :stroke-width="1.75" class="mt-px shrink-0" />
-          <span>
-            {{ t('ai.noProvider') }}
-            <router-link to="/ai" class="underline underline-offset-2">{{ t('ai.askConfigure') }}</router-link>
+          <Bot :size="14" :stroke-width="1.75" class="mt-px shrink-0 text-muted-foreground" />
+          <span class="leading-relaxed">
+            <span class="font-medium text-foreground">{{ t('ai.noProvider') }}</span>
+            <span class="block mt-1 text-muted-foreground">{{ t('ai.noProviderHint') }}</span>
+            <router-link to="/ai" class="mt-1 inline-block underline underline-offset-2 text-foreground">{{ t('ai.askConfigure') }}</router-link>
           </span>
         </div>
 
@@ -849,7 +860,7 @@ const citedExcerpt = computed<string>(() => {
                     'inline-flex items-center justify-center min-h-6 px-2 rounded-sm text-xs tabular-nums transition-colors ease-app dur-fast',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
                     excerptLines === n
-                      ? 'bg-foreground text-background'
+                      ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground'
                       : 'text-muted-foreground hover:text-foreground',
                   )"
                   @click="excerptLines = n"
