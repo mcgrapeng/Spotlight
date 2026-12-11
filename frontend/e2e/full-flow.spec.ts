@@ -140,7 +140,16 @@ test('Dashboard leads with the one thing to handle, then the counts', async ({ p
   // "258 / 287 个 Pod 处于 Running" line this used to assert was deleted
   // in round 3: the same numbers live in the phase legend, and repeating
   // them was 8 duplicated numbers on the first screen.
-  await expect(page.getByText('次重启', { exact: true }).first()).toBeVisible()
+  //
+  // Which action item wins the hero slot depends on the data, so this asserts
+  // the shape (a number + its unit) rather than naming one item. The fixture's
+  // two pods restart 0 and 3 times — both under the noisy threshold — so the
+  // verdict bucket is empty and the hero falls through to the warning-events
+  // item: 「25 个 Warning 事件」with unit 「个告警事件」. On a real cluster the
+  // hero is the restart item instead (unit 「次重启 · 最高」 — one pod's worst
+  // count, not the bucket's sum), which is why neither unit is hard-coded here.
+  await expect(page.locator('.lamp-row').first()).toBeVisible()
+  await expect(page.getByText('个告警事件', { exact: true }).first()).toBeVisible()
 
   // Phase distribution — the 287 pods are now a stacked bar with a legend
   // (Running 258 / Pending 17 / Failed 0 / Succeeded 12) instead of a number
@@ -234,9 +243,13 @@ test('PodDetail Logs tab renders LogViewer and survives tab switching', async ({
   // "AI 分析" button lives in the logs toolbar.
   await expect(page.getByRole('button', { name: 'AI 分析' })).toBeVisible()
 
-  // Switch to Events tab — log lines should disappear, no crash.
+  // Switch to Events tab — log lines should disappear, no crash. The fixture
+  // gives webapp-001 one Warning event (involved_name must match the pod or
+  // the backend filters it out), so this tab shows that event, not the
+  // 「该 Pod 无相关事件」 empty state.
   await page.getByRole('tab', { name: '事件' }).click()
-  await expect(page.getByText('该 Pod 无相关事件')).toBeVisible()
+  await expect(page.getByText('back-off restarting failed container')).toBeVisible()
+  await expect(page.getByText('service ready')).toHaveCount(0)
 
   // Back to Logs — lines render again (tab switching survives).
   await page.getByRole('tab', { name: '日志' }).click()

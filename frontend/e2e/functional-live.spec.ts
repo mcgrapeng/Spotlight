@@ -433,7 +433,9 @@ test.describe('全功能走查（真实集群）', () => {
   test('事件类型筛选只留告警，计数与真值一致', async ({ page, request }) => {
     await resetScope(page)
     // /events 返回的是数组，/pods 才返回 {items,total} —— 两种形状都认。
-    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=500')).json() as any
+    // limit 必须和 EventsView 用的同一个（1000，后端上限）：真值取 500、界面取
+    // 1000 时，两边比的不是同一份数据，计数断言就成了巧合。
+    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=1000')).json() as any
     const items = Array.isArray(raw) ? raw : raw.items
     const warns = items.filter((e: any) => e.type === 'Warning').length
     await page.goto('/events')
@@ -444,7 +446,7 @@ test.describe('全功能走查（真实集群）', () => {
 
   test('reason 芯片弹层给出术语解释', async ({ page, request }) => {
     await resetScope(page)
-    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=500')).json() as any
+    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=1000')).json() as any
     const items = Array.isArray(raw) ? raw : raw.items
     const withChip = items.find((e: any) => e.reason === 'Unhealthy')
     test.skip(!withChip, '集群当前没有 Unhealthy 事件')
@@ -456,7 +458,7 @@ test.describe('全功能走查（真实集群）', () => {
 
   test('消息句式解释在弹层里（带出原句）', async ({ page, request }) => {
     await resetScope(page)
-    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=500')).json() as any
+    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=1000')).json() as any
     const items = Array.isArray(raw) ? raw : raw.items
     const withProbe = items.find((e: any) => /Readiness probe failed/.test(e.message || ''))
     test.skip(!withProbe, '集群当前没有探针失败事件')
@@ -670,7 +672,9 @@ test.describe('全功能走查（真实集群）', () => {
   test('事件长消息可以展开再收起', async ({ page, request }) => {
     await resetScope(page)
     // 找当前最长的一条消息：只有它会撑破三行截断，才有「展开」按钮。
-    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=500')).json() as any
+    // limit 与 EventsView 一致（1000），否则「界面渲染的消息」与「真值里最长的
+    // 那条」可能不是同一批。
+    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=1000')).json() as any
     const items = Array.isArray(raw) ? raw : raw.items
     const longest = items
       .map((e: any) => (e.message || '') as string)
@@ -735,7 +739,10 @@ test.describe('全功能走查（真实集群）', () => {
     test.skip(!process.env.E2E_BASE_URL,
       '需要真实后端栈（dev 配置）：API 真值与页面 fixture 在 mock 配置下不同源')
     await resetScope(page)
-    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=500')).json() as any
+    // limit 与 EventsView 一致（1000）。之前这里取 500、界面取 1000：集群有
+    // 680 条事件时真值算出 489 条 Normal，而界面的 669 是对的 —— 断言在拿两份
+    // 不同的数据比。
+    const raw = await (await request.get('/api/v1/events?namespace=_all&limit=1000')).json() as any
     const items = Array.isArray(raw) ? raw : raw.items
     const normals = items.filter((e: any) => e.type === 'Normal').length
     await page.goto('/events')
