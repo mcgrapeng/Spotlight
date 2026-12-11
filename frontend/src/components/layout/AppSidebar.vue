@@ -65,6 +65,8 @@ function openPalette() {
 // 否则用户在 default namespace 看到 badge 24 但页面 0 条，怀疑事件丢了。
 // (Audit §2.3 + 用户实测反馈)
 const badgeData = ref<number | null>(null)
+/** 徽标当前说的是哪个范围 —— 用来区分「刷新失败」与「换了一个范围」。 */
+let badgeScope = ''
 const badgeFetch = useCachedFetch<number>({
   key: '',
   fetcher: async () => {
@@ -107,12 +109,29 @@ const badgeFetch = useCachedFetch<number>({
  * 传给 fn，所以把本函数直接当回调会把集群名当成 `force` —— 每次切集群都
  * 变成一次强制网络请求。同理 `setInterval(fn, ms)`（浏览器里不传参，但写
  * 成箭头函数才不依赖这一点）。
+ *
+ * ## 换范围失败必须归零
+ *
+ * 实测：切到一个连不上的集群，顶栏已经写着新集群的名字，而徽标仍然显示
+ * 旧集群的 12。`loadOrHydrate()` 失败时返回 null 而不抛错（它不把上一次的值
+ * 报成新鲜的），而这里的 `catch` 只捕抛出的异常 —— 所以那个数字一直留着。
+ *
+ * 同一个文件里已经有一条同形状的规则：徽标数的是「最近 5 分钟里的告警」，
+ * 而换一个 namespace 后那个数就属于另一个范围了。**保留上一个数**只在
+ * 「范围没变、只是刷新失败」时是对的（防止闪烁）；范围变了就是另一回事 ——
+ * 那是在把旧范围的事实挂在新范围的名字下面，而 PRODUCT.md 把这类错误叫
+ * 「关于集群的假事实」。
+ *
+ * 所以判据是范围变没变，而不是失败与否。
  */
 async function refreshEventBadge(force = false) {
   if (!cluster.activeCluster) {
     eventBadge.value = 0
     return
   }
+  const scope = `${cluster.activeCluster}\u0000${cluster.activeNamespace || '_all'}`
+  const scopeChanged = scope !== badgeScope
+  badgeScope = scope
   // Rekey before reading: the watchers below fire on cluster/namespace change,
   // and a handle pinned to the setup-time key would keep replaying the count
   // captured for whatever was selected on mount.
@@ -121,15 +140,21 @@ async function refreshEventBadge(force = false) {
   ))
   try {
     if (force) {
-      // load() 写 data ref；成功与否都回落到“保留上一个数”。
+      // load() 写 data ref；成功与否都回落到“保留上一个数”—— 但仅当范围
+      // 没变时（见上面）。
       const ok = await badgeFetch.load(true)
       const v = ok ? badgeData.value : null
       if (typeof v === 'number') eventBadge.value = v
+      else if (scopeChanged) eventBadge.value = 0
     } else {
       const v = await badgeFetch.loadOrHydrate()
       if (typeof v === 'number') eventBadge.value = v
+      else if (scopeChanged) eventBadge.value = 0
     }
-  } catch { /* keep last value */ }
+  } catch {
+    // 范围变了而读取失败：不能说「那个旧范围的数仍然成立」。
+    if (scopeChanged) eventBadge.value = 0
+  }
 }
 
 onMounted(() => {
@@ -194,7 +219,7 @@ const isActive = (path: string) =>
       <button
         type="button"
         :class="cn(
-          'mb-2 flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors ease-app dur-fast',
+          'mb-2 flex items-center gap-2.5 rounded-md text-sm font-medium transition-colors ease-app dur-fast',
           'bg-sidebar-accent/40 hover:bg-sidebar-accent text-sidebar-foreground',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           props.collapsed ? 'justify-center size-10 mx-auto rail-hover:w-full rail-hover:justify-start rail-hover:px-2.5 rail-hover:mx-0' : 'px-2.5 h-8 touch-target',
@@ -223,7 +248,7 @@ const isActive = (path: string) =>
       <button
         v-if="!props.collapsed"
         type="button"
-        class="mb-2 flex items-center gap-2.5 rounded-lg px-2.5 h-8 text-sm transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 text-muted-foreground hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        class="mb-2 flex items-center gap-2.5 rounded-md px-2.5 h-8 text-sm transition-colors ease-app dur-fast hover:bg-sidebar-accent/60 text-muted-foreground hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         :aria-label="t('nav.search')"
         @click="openPalette"
       >
@@ -236,7 +261,7 @@ const isActive = (path: string) =>
         :key="item.path"
         :to="{ path: item.path, query: item.query }"
         :class="cn(
-          'relative flex items-center gap-2.5 rounded-lg text-sm transition-colors ease-app dur-fast',
+          'relative flex items-center gap-2.5 rounded-md text-sm transition-colors ease-app dur-fast',
           'hover:bg-sidebar-accent/60',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           // ponytail: 当前项是一枚填充药丸 + 左缘一道灯。
@@ -297,7 +322,7 @@ const isActive = (path: string) =>
       <router-link
         to="/settings"
         :class="cn(
-          'relative flex items-center gap-2.5 rounded-lg text-sm transition-colors ease-app dur-fast',
+          'relative flex items-center gap-2.5 rounded-md text-sm transition-colors ease-app dur-fast',
           'hover:bg-sidebar-accent/60',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
           isActive('/settings')

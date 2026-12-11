@@ -75,6 +75,25 @@ export function usePodList(opts: {
   const stale = useStaleNotice()
 
   /**
+   * 屏幕上那些行属于哪个范围（集群 + 命名空间）—— 或者 null（没有行）。
+   *
+   * 仪表盘早就有一块 `staleScope` 横幅：换范围时旧快照留在屏上，而它不属于
+   * 顶栏选中的范围了，必须说清「下面这些数字属于哪个范围」。实测 Pod 列表
+   * 没有对应的机制：切到一个连不上的集群后，屏幕上仍然是上一个集群的 20 行，
+   * `useStaleNotice` 的 `visible()` 是 false（它只管「刷新失败」，不管
+   * 「换了范围」），于是没有任何东西说这些行不是当前范围的。
+   *
+   * 与 PRODUCT.md 的原则 2 同一个形状：界面上有一个真数字，但它说的不是读者
+   * 以为的那件事。这里把「这些行属于谁」摆出来，视图自己决定怎么说。
+   *
+   * 只在**成功**写入 data 时更新 —— 失败时屏幕上的行没变，声明就还是对的。
+   */
+  const scopeOf = ref<string | null>(null)
+  function scopeKey(): string {
+    return `${opts.cluster.value ?? ''}\u0000${opts.namespace.value ?? '_all'}`
+  }
+
+  /**
    * 从本地快照里先填上。
    *
    * 只在屏幕上还没有行时才填：已经有行时保留它（那正是避免闪屏的那条规则），
@@ -97,6 +116,7 @@ export function usePodList(opts: {
     if (data.value.items.length > 0) return false
     data.value = env.value
     stale.markLoadedAt(env.ts)
+    scopeOf.value = scopeKey()
     return true
   }
 
@@ -167,6 +187,7 @@ export function usePodList(opts: {
       if (!alive || mySeq !== seq) return
       data.value = result
       stale.markLoaded()
+      scopeOf.value = scopeKey()
       // 写失败（配额满）不报错：缓存只是加速，不是正确性的前提。
       writeJson(
         'local',
@@ -206,6 +227,10 @@ export function usePodList(opts: {
       if (!alive) return
       // 换了一个范围：旧时间戳不属于新范围（「更新于 3 分钟前」说的是上一份
       // 数据）。缓存键也变了，所以 hydrate 会读新范围自己的那一份。
+      //
+      // **行不清空**（见下面那段理由），所以 `scopeOf` 也不清：它说的正是
+      // 「屏幕上这些行属于谁」，而那些行确实还是旧范围的。视图靠它和当前
+      // 范围的差值说出那句提示。
       stale.reset()
       // Do NOT empty `data` here. The table's own guard is
       // `loading && data.items.length === 0`, so emptying the data made every
@@ -241,5 +266,5 @@ export function usePodList(opts: {
     abortInFlight()
   })
 
-  return { data, loading, error, errorStatus, errorPermission, stale, reload }
+  return { data, loading, error, errorStatus, errorPermission, stale, scopeOf, reload }
 }

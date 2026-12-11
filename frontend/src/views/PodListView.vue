@@ -95,10 +95,33 @@ const statusFilter = computed<string>({
   },
 })
 
-const { data, loading, error, errorStatus, errorPermission, stale, reload } = usePodList({
+const { data, loading, error, errorStatus, errorPermission, stale, scopeOf, reload } = usePodList({
   cluster: computed(() => cluster.activeCluster),
   namespace: computed(() => cluster.activeNamespace),
   search,
+})
+
+/**
+ * 屏幕上的行不属于当前范围 —— 换集群 / 命名空间后读取失败时。
+ *
+ * 仪表盘早就有一块 `staleScope` 横幅（「正在切换范围，下面仍是 X 的数据」）。
+ * 实测 Pod 列表没有对应机制：切到一个连不上的集群，屏幕上仍是上一个集群的
+ * 20 行，而 `stale.visible()` 是 false —— 它只说「刷新失败」，不说「换了
+ * 范围」。读者看到的是「这些 Pod 属于我现在选中的集群」，那是关于集群的
+ * 一句假事实（PRODUCT.md 原则 2）。
+ *
+ * `scopeOf` 只在成功写入时更新，所以它和当前范围的差值就是「屏幕上的行属于
+ * 旧范围」这个事实本身。不猜、不推算。
+ */
+const staleScope = computed<string | null>(() => {
+  if (!scopeOf.value || data.value.items.length === 0) return null
+  const current = `${cluster.activeCluster ?? ''}\u0000${cluster.activeNamespace || '_all'}`
+  if (scopeOf.value === current) return null
+  const [oldCluster, oldNs] = scopeOf.value.split('\u0000')
+  // 只说旧范围的命名空间（和仪表盘同一种说法）；集群不同而命名空间相同
+  // 时，说集群名——否则那句话会指向读者刚切过去的那个命名空间。
+  if (oldCluster !== cluster.activeCluster) return oldCluster || null
+  return oldNs === '_all' ? t('namespace.all') : oldNs
 })
 
 /**
@@ -765,6 +788,22 @@ const emptyDescription = computed(() => {
         </Button>
       </template>
     </PageHeader>
+
+    <!--
+      屏幕上的行属于旧范围。和仪表盘 `staleScope` 同一种说法、同一种形状。
+
+      实测：切到一个连不上的集群后，表格里仍是上一个集群的 20 行，没有任何
+      东西说它们不是当前范围的 —— 而顶栏已经写着新集群的名字。
+    -->
+    <div
+      v-if="staleScope"
+      class="mb-3 flex items-center gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning"
+      role="status"
+      aria-live="polite"
+    >
+      <RefreshCw :size="13" :stroke-width="1.75" class="shrink-0 animate-spin" aria-hidden="true" />
+      <span>{{ t('dashboard.switchingScope', { scope: staleScope }) }}</span>
+    </div>
 
     <!-- FilterBar -->
     <div class="flex items-center gap-3 flex-wrap" role="search" :aria-label="t('pods.filtersLabel')">
