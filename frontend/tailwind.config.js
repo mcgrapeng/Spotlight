@@ -1,6 +1,20 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ['class'],
+  // hover 变体只在真的能悬停的设备上生效。
+  //
+  // 之前全站 116 处 `hover:` 生成的规则里，只有侧栏轨那一族（main.css 手写的）
+  // 包在 `(hover: hover) and (pointer: fine)` 里 —— 其余 36 条 `:hover` 是裸的。
+  // iOS 把「点一下」当成一次 sticky hover（点完按钮底色留在那儿），Android 上
+  // 则完全不触发。这个开关让 Tailwind 自己给**每一条** `hover:` 套上门禁，
+  // 不用逐处改写类名。
+  //
+  // `group-hover:` 不受影响（它是 `.group:hover &`，由 group 变体生成，不走
+  // pseudoVariants 那张表）—— 全站只有 5 处，且都是无害的。需要门禁的 hover
+  // 家族仍写在 main.css。
+  future: {
+    hoverOnlyWhenSupported: true,
+  },
   content: [
     './index.html',
     './src/**/*.{vue,js,ts,jsx,tsx}',
