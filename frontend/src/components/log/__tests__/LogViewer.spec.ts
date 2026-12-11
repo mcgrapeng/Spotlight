@@ -1,8 +1,30 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import LogViewer from '../LogViewer.vue'
 import type { LogLineOut } from '@/api/types'
 import { getI18n } from '@/i18n'
+
+/**
+ * 每条用例结束后自动卸载它挂载的东西。
+ *
+ * 实测这个文件带着一个 unhandled rejection（59 条全绿，但 Vitest 报
+ * 「Errors 1」，整条命令因此看起来有失败）：
+ *
+ *   TypeError: Cannot read properties of null (reading 'insertBefore')
+ *     at processCommentNode
+ *
+ * 根因是**三条用例没有 unmount**（`never puts the search highlight…` /
+ * `shows "当前过滤无匹配"…` / `keeps the banner for a partial failure…`）。
+ * 它们 `setValue` 之后留着一个活的 wrapper，而面板有一个 1500ms 的搜索历史
+ * debounce（`searchHistoryTimer`）—— 那个 timer 到点时写 `recentSearches`，
+ * 触发一次 patch，而那时 wrapper 所在的节点早已经被**后面**的用例卸载了。
+ * 于是 `insertBefore` 打在 null 上。
+ *
+ * 逐条加 `wrapper.unmount()` 只能修这三条，下一条新用例忘了还是会犯。
+ * `enableAutoUnmount` 把它变成机制而不是纪律 —— VTU 自己就是为这件事提供
+ * 的。显式写了的 `unmount()` 照旧安全（第二次卸载是空操作）。
+ */
+enableAutoUnmount(afterEach)
 
 // LogViewer reads its chrome through `useI18n()`, so every mount needs the same
 // instance `main.ts` installs. Pinned to zh-CN because the assertions below are
@@ -184,9 +206,9 @@ describe('LogViewer', () => {
   })
 
   it('never puts the search highlight inside a colour class', async () => {
-    // The rendered line carries `class="text-red-600"`. Replacing every match
+    // The rendered line carries `class="text-ansi-red"`. Replacing every match
     // of the query in the whole HTML put the <mark> INSIDE the class
-    // attribute — so searching for "red" (or "text", or "600") broke the
+    // attribute — so searching for "red" (or "text", or "ansi") broke the
     // colour of every line on screen.
     const wrapper = mount(LogViewer, {
       props: { lines: [line('info', 'first line')], unreadCount: 0 },
@@ -204,7 +226,7 @@ describe('LogViewer', () => {
       (el.getAttribute('class') ?? '').includes('<mark'),
     )
     expect(broken).toEqual([])
-    expect(wrapper.html()).toContain('class="text-red-600"')
+    expect(wrapper.html()).toContain('class="text-ansi-red"')
   })
 
   it('makes the field chips select the lines that have that field', async () => {
@@ -347,9 +369,9 @@ describe('LogViewer', () => {
       },
       global: { plugins: [i18n] },
     })
-    // The row content should include a span wrapping "boom" with red class
+    // The row content should include a span wrapping "boom" with the red ANSI class
     const html = wrapper.html()
-    expect(html).toContain('class="text-red-600"')
+    expect(html).toContain('class="text-ansi-red"')
     expect(html).toContain('boom')
     // Plain text content is also present, escapes are dropped
     expect(html).toContain(' rest')
@@ -770,6 +792,32 @@ describe('LogViewer failure state', () => {
       await wrapper.find(`button[aria-label="按 trace_id ${TID} 过滤"]`).trigger('click')
       const input = wrapper.find('input[aria-label="过滤日志"]')
       expect((input.element as HTMLInputElement).value).toBe(`trace:${TID}`)
+    })
+
+    // 回归：展开的折叠行以前包着一个 `<Transition name="fade-fast">`，而那套
+    // CSS 规则对 `display: contents` 无效（实测：max-height:0 下包装器高度
+    // 68px 不变、transform 解析成 none、opacity:0 下子行照旧画出 26400 个
+    // 红色像素）—— 它从来没生效过。Transition 和规则一起删了，这一条守住
+    // 「删掉一个空转的东西不改变行为」：展开照旧出子行，收起照旧收回去。
+    it('expands and collapses without a Transition wrapper', async () => {
+      const wrapper = mountFoldWithTrace()
+      const fold = () => wrapper.find('[role="button"][aria-expanded]')
+      const inner = () =>
+        wrapper.findAll('.severity-row').filter((r) => r.classes().includes('pl-7')).length
+
+      expect(fold().attributes('aria-expanded')).toBe('false')
+      expect(inner()).toBe(0)
+      // 没有 Transition 也不该留下指向空规则的类名。（查元素类名而不是 HTML
+      // 子串：模板注释里就写着 fade-fast 这个词，子串匹配会误报。）
+      expect(wrapper.findAll('[class*="fade-fast"]').length).toBe(0)
+
+      await fold().trigger('click')
+      expect(fold().attributes('aria-expanded')).toBe('true')
+      expect(inner()).toBe(2) // 3 行折叠 → 展开后多出 2 行
+
+      await fold().trigger('click')
+      expect(fold().attributes('aria-expanded')).toBe('false')
+      expect(inner()).toBe(0)
     })
   })
 

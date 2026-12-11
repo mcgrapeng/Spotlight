@@ -100,10 +100,20 @@ export function useLogKeyboardShortcuts(
     // Mod-key combos are reserved (Cmd+F / Cmd+C copy etc. — let browser handle).
     if (e.metaKey || e.ctrlKey || e.altKey) return
 
+    const inside = focusIsInsidePanel()
+
     // 焦点在面板外时，面板自己的单字母键也不该生效。面板的键没有修饰符，
     // 而读者在页头按 `p` 想的是别的事 —— 不拦的话会在他不知道的情况下
     // 暂停日志流。
-    if (!focusIsInsidePanel()) return
+    //
+    // **例外：j / k。** 它们是「滚动」，不是状态切换 —— 按错了不会改变任何
+    // 东西，按对了就是读者想要的那件事。实测：焦点在 `main`（刚打开页面、
+    // 换页后 AppLayout 放的）时按 j / k / ArrowDown，日志 `scrollTop` 纹丝
+    // 不动（10377 → 10377）。一个能滚 11000px 的面板，键盘用户要先按 22 次
+    // Tab 才滚得动它。
+    //
+    // 其余的键（p / e / c / g / ?）会改状态或打开面板，仍然只在面板内生效。
+    if (!inside && e.key !== 'j' && e.key !== 'k') return
 
     // 长按会重复触发。p/e/c/?/g/G 是「按一次做一件事」：按住不放会连发
     // （清空日志连发两次、帮助面板闪一下）。j/k 是 vim 式的逐行移动，

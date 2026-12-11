@@ -2040,7 +2040,21 @@ watch(groups, (gs) => {
   focusKey.value = gs.find(groupHasError)?.key ?? null
 }, { immediate: true })
 
-onUnmounted(() => { if (focusTimer) clearTimeout(focusTimer) })
+onUnmounted(() => {
+  if (focusTimer) clearTimeout(focusTimer)
+  // `citedTimer`（引用跳转的高亮，2600ms）和 `scrollRaf`（滚动记忆的写入）
+  // 原来没有清：面板卸载后它们照旧 fire，而那时组件已经不在树里 ——
+  // 写一个已卸载组件的 ref 会触发一次 patch，happy-dom 下表现为
+  // 「Cannot read properties of null (reading 'insertBefore')」
+  // （Vitest 报的 unhandled rejection，测试全绿但每个文件都带一条错误）。
+  //
+  // `flashTimers` / `liveTimer` / `focusTimer` 一直有清 —— 这两个是漏的。
+  if (citedTimer) clearTimeout(citedTimer)
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
+})
 function severityBorderFor(s: string): string {
   const k = s.toLowerCase()
   if (SEV_FATAL_KEYS.has(k)) return 'border-l-error'
@@ -2451,12 +2465,19 @@ function formatJsonLines(line: LogLineOut): JsonLineHtml[] {
 // 24×24 下限），内层 span 只负责那 4px 的视觉条与 hover/focus 加宽。
 //
 // 竖条自己是纯背景色，没有文字也没有边框，所以键盘用户看不到它在哪 ——
-// 加 `focus-visible` 环。聚焦时也加宽到 6px（`group-focus-visible:w-1.5`），
-// 和 hover 同一个反馈。
+// 加 `focus-visible` 环。聚焦时也加宽到 6px，和 hover 同一个反馈。
+//
+// **加宽走 `scaleX(1.5)` 而不是 `w-1.5`。** 两者视觉上完全一样（实测：都是
+// 4 → 6px，左缘都在 3px 不动，圆角像素不变形），但 `width` 是布局属性，每帧
+// 都要重排一次盒子；`transform` 只走合成器。`transform-origin: left` 保证
+// 加宽是向右长的，不会往左吃掉时间戳列。
+//
+// 这根竖条在一屏 500 行里最多有 500 个实例，所以它每帧的代价不是一次，
+// 是五百次。
 const TRACE_HIT_CLASS =
   'group absolute left-0 top-1/2 -translate-y-1/2 h-6 w-6 z-10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background'
 const TRACE_VISUAL_CLASS =
-  'absolute left-[3px] top-0 bottom-0 w-1 group-hover:w-1.5 group-focus-visible:w-1.5 opacity-50 dark:opacity-40 group-hover:opacity-100 group-focus-visible:opacity-100 transition-[width,opacity] ease-app dur-fast rounded-full'
+  'absolute left-[3px] top-0 bottom-0 w-1 origin-left group-hover:scale-x-150 group-focus-visible:scale-x-150 opacity-50 dark:opacity-40 group-hover:opacity-100 group-focus-visible:opacity-100 transition-[transform,opacity] ease-app dur-fast rounded-full'
 
 // ponytail: 1.2em = 2 monospace chars at our font; gradient draws a 1px line
 // at the right edge of each tile, visually marking indent boundaries without
@@ -2926,7 +2947,12 @@ const helpRows = computed(() => [
           :title="t('log.regexToggle')"
           :aria-label="t('log.regexToggle')"
           :class="cn(
-            'inline-flex items-center gap-1 min-h-7 px-1.5 rounded-l-md rounded-r-none border-r border-input/60 text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
+            // 共享中缝的两段控件：横向外扩会让两枚的命中区重叠一半（z 序上面
+            // 那枚吃掉下面那枚），所以给**真实宽度**而不是伪元素外扩。
+            // 实测 320/390px 下它们是 27×44 / 26×44 —— 高度够、宽度差 17/18px，
+            // 而 44pt 是双向的。`min-w-11`（44px）把宽度补上，视觉上只是多了
+            // 几像素留白。
+            'inline-flex items-center justify-center gap-1 min-h-7 min-w-11 px-1.5 rounded-l-md rounded-r-none border-r border-input/60 text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             regexMode ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
           )"
@@ -2941,7 +2967,7 @@ const helpRows = computed(() => [
           :title="t('log.caseToggle')"
           :aria-label="t('log.caseToggle')"
           :class="cn(
-            'inline-flex items-center gap-1 min-h-7 px-1.5 rounded-r-md rounded-l-none text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
+            'inline-flex items-center justify-center gap-1 min-h-7 min-w-11 px-1.5 rounded-r-md rounded-l-none text-xs font-mono touch-target-y transition-colors ease-app dur-fast',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             caseSensitive ? 'bg-foreground text-background dark:bg-accent dark:text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
           )"
@@ -2998,7 +3024,7 @@ const helpRows = computed(() => [
           <Button
             variant="ghost"
             size="xs"
-            class="shrink-0 gap-1 touch-target-y"
+            class="shrink-0 gap-1 touch-target-x"
             :aria-label="t('log.timeRangeLabel')"
             :title="t('log.timeRangeLabel')"
           >
@@ -3055,7 +3081,7 @@ const helpRows = computed(() => [
           @click="togglePause"
           :aria-label="streaming ? t('log.pauseLabel') : t('log.resumeLabel')"
           :title="streaming ? t('log.pauseLabel') : t('log.resumeLabel')"
-          :class="cn('rounded-l-md rounded-r-none border-r border-input/60 touch-target-y', !streaming && 'text-warning')"
+          :class="cn('rounded-l-md rounded-r-none border-r border-input/60 min-w-11 touch-target-y', !streaming && 'text-warning')"
         >
           <Pause v-if="streaming" :size="14" :stroke-width="1.75" />
           <Play v-else :size="14" :stroke-width="1.75" />
@@ -3066,7 +3092,7 @@ const helpRows = computed(() => [
           @click="toggleAutoFollow"
           :aria-label="autoFollow ? t('log.followOffLabel') : t('log.followOnLabel')"
           :title="autoFollow ? t('log.followOffLabel') : t('log.followOnLabel')"
-          :class="cn('rounded-r-md rounded-l-none touch-target-y', !autoFollow && (unreadCount ?? 0) > 0 && 'text-warning')"
+          :class="cn('rounded-r-md rounded-l-none min-w-11 touch-target-y', !autoFollow && (unreadCount ?? 0) > 0 && 'text-warning')"
         >
           <ChevronDown v-if="autoFollow" :size="14" :stroke-width="1.75" />
           <ChevronUp v-else :size="14" :stroke-width="1.75" />
@@ -3084,7 +3110,7 @@ const helpRows = computed(() => [
           <Button
             variant="ghost"
             size="xs"
-            class="touch-target-y"
+            class="touch-target-x"
             :aria-label="t('log.moreActions')"
             :title="t('log.moreActions')"
           >
@@ -3318,10 +3344,11 @@ const helpRows = computed(() => [
     <div
       id="culprit-log-scroll"
       ref="scrollEl"
-      class="log-scroll h-full flex-1 min-w-0 overflow-auto bg-background"
+      class="log-scroll h-full flex-1 min-w-0 overflow-auto bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       role="log"
       aria-live="off"
       :aria-label="t('log.outputLabel')"
+      tabindex="0"
       @scroll="onScroll"
     >
       <div
@@ -3691,8 +3718,10 @@ const helpRows = computed(() => [
                 </span>
               </div>
             </div>
-            <Transition name="fade-fast">
-              <div v-if="group.expanded" class="contents">
+            <!-- 展开的折叠行。这里原来包着一个 `<Transition name="fade-fast">`，
+                 而那套 CSS 规则对 `display: contents` 无效（实测），所以它什么
+                 也没做 —— 详见文件底部那块注释。不留一个指向空规则的 Transition。 -->
+            <div v-if="group.expanded" class="contents">
                 <template v-for="(line, li) in group.lines.slice(1)" :key="`${group.key}:${li}`">
                   <div
                     class="grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline pl-7 pr-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] border-l-foreground/20 text-foreground relative severity-row"
@@ -3739,8 +3768,7 @@ const helpRows = computed(() => [
                   </div>
                   </div>
                 </template>
-              </div>
-            </Transition>
+            </div>
           </template>
         </div>
         <div :style="{ height: padBottom + 'px' }" aria-hidden="true" />
@@ -3853,9 +3881,19 @@ const helpRows = computed(() => [
         <!--
           证据窗口说在缓冲区大小前面：先知道「这是哪一段」，再知道「这一段
           有多大」。它只陈述调用方给的事实，不解释 k8s 的日志行为。
+
+          **允许折行，不允许被裁。** 实测 320px：「当前实例：mcp 12-11 13:56
+          (282 次重启) · renderer 09-09 00:26 (2 次重启)」宽 401px，而外层是
+          `overflow-x: hidden` —— 靠 `shrink-0 whitespace-nowrap` 撑出去的
+          94px 既不产生滚动条也不可见，证据窗口这句话在窄屏上静默消失。
+          而它恰恰是这一页最要紧的一句（它说的是「更早的崩溃不在这块屏幕
+          里」）。
+
+          `min-w-0 break-words` 而不是 `whitespace-nowrap`：一句话可以折行，
+          不可以少字。`title` 仍然给全文。
         -->
         <template v-if="evidenceWindow">
-          <span class="shrink-0 whitespace-nowrap" :title="evidenceWindow">{{ evidenceWindow }}</span>
+          <span class="min-w-0 break-words" :title="evidenceWindow">{{ evidenceWindow }}</span>
           <span aria-hidden="true">·</span>
         </template>
         <template v-if="windowLines">
@@ -4004,24 +4042,23 @@ const helpRows = computed(() => [
   to { visibility: visible; }
 }
 
-/* ponytail: scoped fade-fast for the fold-row <Transition>. Soft 150ms so the
-   expand/collapse of duplicate-line groups doesn't flicker when the user clicks
-   a 12-row fold open. */
-.fade-fast-enter-active,
-.fade-fast-leave-active {
-  transition: opacity 150ms ease, max-height 150ms ease, transform 150ms ease;
-  overflow: hidden;
-}
-.fade-fast-enter-from,
-.fade-fast-leave-to {
-  opacity: 0;
-  max-height: 0;
-  transform: translateY(-2px);
-}
-.fade-fast-enter-to,
-.fade-fast-leave-from {
-  opacity: 1;
-  max-height: 1200px;
-  transform: translateY(0);
-}
+/* ponytail: 折叠行的展开 / 收起 —— **没有动画，而这是实测的结果**。
+   这里原来是一套 `.fade-fast-*`（opacity + max-height + transform，150ms），
+   而它包的那个元素是 `class="contents"`。
+
+   `display: contents` 不生成盒子，于是三个声明全部无效（实测，Chromium）：
+     max-height: 0   → 包装器高度 68px，与不加声明时一模一样（block 则是 0px）
+     transform       → getComputedStyle 解析成 `none`
+     opacity: 0      → 子行照旧画出 26400 个红色像素（截图读回）
+
+   所以那套规则从来没生效过：折叠只是靠 Vue 的移除延迟「看起来」有动画，
+   而展开是瞬间的。写在这里的是这个事实，不是又一套不生效的声明。
+
+   要真的做出展开动画，得把 Transition 的子元素换成真实盒子 —— 而折叠行是
+   `grid` 里的直接子项（`display: contents` 正是为了不破坏那个网格），换盒子
+   会把子行挤出网格列。DESIGN.md 的 Don't 也写着「不做入场编排动画，动效只
+   该在状态变化时发生」，而展开一行日志不是状态变化，是读者自己点的。
+
+   留这块注释是为了下一个人不重踏：要么接受它没有动画，要么先想清楚怎么在
+   不破网格的前提下放一个真实盒子。 */
 </style>
