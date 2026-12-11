@@ -24,6 +24,8 @@ export default defineConfig({
     'functional-live.spec.ts',
     'verdict-live.spec.ts',
     'fixes-live.spec.ts',
+    'controls-live.spec.ts',
+    'logrows-live.spec.ts',
   ],
   timeout: 30_000,
   expect: { timeout: 5_000 },
