@@ -758,6 +758,48 @@
      变体形式和将来的裸形式。 */
   [class*="animate-in"] { animation-timing-function: var(--ease); }
   [class*="animate-out"] { animation-timing-function: var(--ease-exit); }
+
+  /*
+   * Tooltip。
+   *
+   * **进场用 keyframes，不用 transition。** reka 的 Presence 在 `present` 变真时
+   * 是全新挂载，而新挂载的元素没有「上一个计算样式」，`transition` 根本不会
+   * 开始 —— 所以进场必须是 keyframes（tailwindcss-animate 用的也是这个办法）。
+   *
+   * **退场不写任何东西，而这是对的。** Presence 关闭时读 `animation-name`，
+   * 读到 `none` 就立刻卸载（见 node_modules/reka-ui/dist/Presence/
+   * usePresence.js）。也就是说退场过渡写了也不会播 —— 那就干脆不写，别留一段
+   * 看着像在生效的死规则。tooltip 本来就该消失得快。
+   *
+   * **首枚延迟、后续瞬开。** reka 的 provider 记着「刚刚开过一个」，窗口内
+   * （`skipDelayDuration`）下一枚不再等延迟，并把它标成
+   * `data-state="instant-open"`。那一档不给动画：零延迟零动效，整条工具栏
+   * 因此显得快，而首枚仍然慢到不会因为鼠标掠过就弹出来。
+   *
+   * `transform-origin` 接 reka 算好的原点 —— 气泡从触发器那里长出来。
+   */
+  .tooltip-content {
+    z-index: 50;
+    max-width: 20rem;
+    border-radius: var(--radius);
+    border: 1px solid hsl(var(--border));
+    background-color: hsl(var(--popover));
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: hsl(var(--popover-foreground));
+    box-shadow: 0 6px 16px -2px rgba(0, 0, 0, 0.06), 0 2px 6px -2px rgba(0, 0, 0, 0.04);
+    transform-origin: var(--reka-tooltip-content-transform-origin);
+  }
+  .tooltip-content[data-state='delayed-open'] {
+    animation: tooltip-in 125ms var(--ease);
+  }
+  @keyframes tooltip-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
 }
 
 /* Reduced motion */
