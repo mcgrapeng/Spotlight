@@ -3434,7 +3434,7 @@ const helpRows = computed(() => [
             <div
               :class="cn(
                 'grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline px-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] relative severity-row',
-                'hover:bg-muted/40 transition-[color,background-color,border-color,opacity] ease-app dur-base',
+                'hover:bg-muted/40 transition-[color,background-color,border-color,opacity] ease-app dur-fast',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
@@ -3573,7 +3573,7 @@ const helpRows = computed(() => [
             <div
               :class="cn(
                 'grid grid-cols-[5.5rem_1fr] sm:grid-cols-[5.5rem_4.5rem_1fr] gap-x-3 items-baseline px-3 leading-[1.375rem] min-h-[1.375rem] border-l-[3px] cursor-pointer select-none relative group/fold fold-row severity-row',
-                'hover:bg-muted/40 active:bg-muted/60 transition-[color,background-color,border-color,opacity] ease-app dur-base',
+                'hover:bg-muted/40 active:bg-muted/60 transition-[color,background-color,border-color,opacity] ease-app dur-fast',
                 severityBorderFor(group.lines[0].raw.severity),
                 arrivalFlashClass(group),
                 group.key === focusKey && 'lamp-row',
