@@ -228,18 +228,6 @@
     --ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
     --dur-fast: 120ms;
     --dur-base: 200ms;
-    /*
-     * 按下反馈（`active:scale-[0.98]`）自己的时长。
-     *
-     * 按钮的 transition 走 `--dur-fast`（120ms），而 transform 也在那条
-     * transition 里。触屏上 `active` 只在手指按着的期间成立 —— 一次普通的点击
-     * 只有 60~100ms，于是那 120ms 的缓入常常在手指已经抬起时才跑完一半：
-     * 读者看到的是「按下去之后按钮才慢慢缩回去」，甚至完全看不到。
-     *
-     * 60ms：比一次点击短，所以按下的那一下能看到完整的收缩；颜色 / 背景照旧
-     * 120ms（那两样是持续的，不抢时间）。
-     */
-    --dur-press: 60ms;
 
     /* === 外壳尺寸（Pod 详情页 log-first 布局用） === */
     /* AppLayout 的顶栏和内容容器的内边距，Pod 详情页要把自己撑到视口
@@ -479,6 +467,35 @@
   }
 
   /*
+   * 按下反馈：所有 <button> 一起给，2% 的收缩。
+   *
+   * 以前只有 `Button` 组件带 `active:scale-[0.98]`，而全项目 56 个裸
+   * `<button>` 里有 48 个什么都没有 —— 日志工具栏的芯片、侧栏导航、主题
+   * 切换、列表行，点下去在触屏上完全没反应。「按钮必须对按下有反应」是手感
+   * 的地基，不该只属于一个组件。
+   *
+   * **用独立的 `scale` 属性，不用 `transform: scale()`。** `transform` 会
+   * 整个覆盖掉元素自己的 transform —— 而工具栏里那几枚图标按钮写着
+   * `-translate-y-1/2` 做垂直居中，一条全局的 `:active { transform }` 会把
+   * 位移一起抹掉，按下去按钮会跳一下。`scale` 是 CSS Transforms Level 2 的
+   * 独立属性，与 `transform` **相乘**（translate → rotate → scale → transform），
+   * 所以谁都不会被谁覆盖。
+   *
+   * 也因此 `Button` 组件里的 `active:scale-[0.98]` 必须删掉：Tailwind 的
+   * `scale-*` 走的是 `transform`，两条同时命中会乘成 0.96。
+   *
+   * 不给 `[role="button"]`：日志的折叠行、表格行是 `role="button"` 的整行
+   * 盒子，2% 的缩放会把 1400px 的行缩掉 28px，虚拟滚动的偏移表跟着抖。
+   * 那些行有 `active:bg-muted/60`，颜色反馈已经够了。
+   *
+   * 不加 transition：按下要**立刻**缩，60ms 的过渡在一次点击（60~100ms）里
+   * 常常只跑一半，读者看到的是「按下去之后才慢慢缩回去」。
+   */
+  button:not(:disabled):active {
+    scale: 0.98;
+  }
+
+  /*
    * 滚动容器的边界不传导。
    *
    * 内层滚动区滚到头之后，继续滑会触发**外层**的滚动（以及 iOS 的橡皮筋
@@ -595,21 +612,6 @@
   .dur-fast { transition-duration: var(--dur-fast); }
   .dur-base { transition-duration: var(--dur-base); }
 
-  /*
-   * 按下反馈的时长：颜色 120ms，transform 60ms。
-   *
-   * 按钮的 `transition-[color,background-color,border-color,transform]` 把四个
-   * 属性列成一条 `transition-property`，而时长只有一份。触屏上 `active` 只在
-   * 手指按着的期间成立 —— 一次普通点击只有 60~100ms，于是 120ms 的缓入常常在
-   * 手指已经抬起时才跑完一半：读者看到的是「按下去之后按钮才慢慢缩回去」，
-   * 甚至完全看不到。
-   *
-   * 写成一个类而不是 Tailwind 的 `transition-duration-[a,b,c,d]` 任意值：
-   * 后者实测在产物里不生成（`dur-press` 在 CSS 里零命中，按钮落回 150ms）。
-   */
-  .press-fast {
-    transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-press);
-  }
   /*
    * 「小标签」——元数据分组标题（容器 / 字段 / 搜索历史 / 快捷键 / 上下文 /
    * 问题 / 回答 / 本组 ×N）。

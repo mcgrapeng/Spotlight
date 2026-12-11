@@ -8,12 +8,13 @@ export const buttonVariants = cva(
   // ponytail: 时长走 --dur-fast (120ms)，曲线走 --ease。
   // 之前 transition-all 没有 duration，落回 Tailwind 默认的 150ms ——
   // 按压反馈比应该的慢，而且 transition-all 会连 box-shadow 一起过渡。
-  // 只过渡真正会变的属性：颜色、边框、transform。
+  // 只过渡真正会变的属性：颜色、边框。
   //
-  // transform 单独给 60ms（`.press-fast`，见 main.css）：触屏上 `active` 只在
-  // 手指按着的期间成立，一次普通点击只有 60~100ms —— transform 跟颜色一样走
-  // 120ms 的话，那个收缩常常在手指已经抬起时才跑完一半。
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-[color,background-color,border-color,transform] press-fast ease-app active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  // **按下反馈不写在这里。** `active:scale-[0.98]` 已经被删掉，换成 main.css
+  // 里那条全局的 `button:not(:disabled):active { scale: 0.98 }` —— 两条同时
+  // 存在会乘成 0.96（Tailwind 的 `scale-*` 走 `transform`，独立 `scale` 属性
+  // 与它相乘）。全局那条覆盖全项目 56 个裸 `<button>`，而不只是一个组件。
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-[color,background-color,border-color] dur-fast ease-app focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
