@@ -780,7 +780,7 @@ const emptyDescription = computed(() => {
           role="status"
           aria-live="polite"
         >{{ stale.failure() }} · {{ stale.age() }}</span>
-        <Button variant="outline" size="sm" :loading="loading" @click="reload" :aria-label="t('pods.refresh')">
+        <Button variant="outline" size="sm" :loading="loading" class="touch-target-y" @click="reload" :aria-label="t('pods.refresh')">
           <template #icon>
             <RefreshCw :size="14" :stroke-width="1.75" />
           </template>
@@ -807,7 +807,7 @@ const emptyDescription = computed(() => {
 
     <!-- FilterBar -->
     <div class="flex items-center gap-3 flex-wrap" role="search" :aria-label="t('pods.filtersLabel')">
-      <div class="w-44">
+      <div class="w-44 touch-target-y">
         <AppSelect
           v-model="statusFilter"
           :options="statusSelectOptions"
@@ -822,7 +822,7 @@ const emptyDescription = computed(() => {
         @click="attentionOnly = !attentionOnly"
         :aria-label="attentionCount > 0 ? t('pods.attentionOnlyCount', { count: attentionCount }) : undefined"
         :class="cn(
-          'inline-flex items-center gap-2 h-8 px-3 rounded-md border text-xs font-medium transition-colors ease-app dur-fast',
+          'inline-flex items-center gap-2 h-8 px-3 rounded-md border text-xs font-medium transition-colors ease-app dur-fast touch-target-y',
           attentionOnly
             ? 'bg-warning-bg text-warning border-warning-border'
             : 'bg-card text-muted-foreground border-border hover:text-foreground',
@@ -839,7 +839,7 @@ const emptyDescription = computed(() => {
           class="tabular-nums font-semibold text-warning"
         >{{ attentionCount }}</span>
       </button>
-      <div class="relative flex-1 min-w-[240px] max-w-md">
+      <div class="relative flex-1 min-w-[240px] max-w-md touch-target-y">
         <Search :size="14" class="absolute left-2.5 top-3 text-muted-foreground" :stroke-width="1.75" />
         <Input
           v-model="search"
@@ -1281,9 +1281,20 @@ const emptyDescription = computed(() => {
             />
           </label>
           <span class="tabular-nums hidden sm:inline whitespace-nowrap">{{ t('pods.pageOf', { page, total: totalPages }) }}</span>
+          <!--
+            上下页只扩**上下**（`touch-target-y`），不扩左右。
+
+            两枚 36px 的按钮间距 `gap-2`（8px），各自要扩到 44px 需要 5px ——
+            合计 10px > 8px，四边都扩会重叠 2px。而重叠区里谁的 z 序在上面谁赢，
+            于是「点偏了上一页」会翻到下一页：没有反馈告诉读者他点错了。
+
+            上下扩到 46px（视觉 36px）、左右保持 36px：两枚的圆心距 44px，
+            24px 的圆不相交，WCAG 2.5.8 的间距豁免成立。
+          -->
           <Button
             variant="outline"
             size="icon-sm"
+            class="touch-target-y"
             :disabled="page <= 1"
             :aria-label="t('pods.prevPage')"
             @click="haptic('jump'); page = page - 1"
@@ -1293,6 +1304,7 @@ const emptyDescription = computed(() => {
           <Button
             variant="outline"
             size="icon-sm"
+            class="touch-target-y"
             :disabled="page >= totalPages"
             :aria-label="t('pods.nextPage')"
             @click="haptic('jump'); page = page + 1"
