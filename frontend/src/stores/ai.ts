@@ -20,6 +20,14 @@ export interface AiPodRequest {
    * 面板取「最后 200 行」当片段，prompt 也告诉模型 most recent last ——
    * 两件事都建立在正序上。日志数组本身是最新在前，调用方负责反转。
    */
+  /**
+   * 打开时预填进提问框的那个问题。
+   *
+   * 「为什么」不该由读者自己起头。分诊板已经知道这个 Pod 的判定是什么
+   * （「频繁重启」/「坏了」），那就把它写成问题带进来，读者可以改。
+   * 空话（「发生了什么」）等于把工作推回给读者。
+   */
+  question?: string
   logContent: string
   /**
    * 范围声明：这些行是怎么筛出来的（`level>=error · container=app · trace=…`）。
@@ -105,7 +113,9 @@ export const useAiStore = defineStore('ai', () => {
     mode.value = 'analyze'
     pod.value = request
     askContext.value = null
-    prefill.value = null
+    // 预填判定问出来的那个问题，读者可以改。和 openAsk 的 prefill 同一个
+    // 通道、同一个消费点（AIPanel 把它放进提问框然后清掉）。
+    prefill.value = request.question?.trim() ? request.question.trim() : null
     requestId.value++
     open.value = true
   }

@@ -66,6 +66,17 @@ const props = withDefaults(defineProps<{
   autoFollow?: boolean
   /** 时间窗口（`5m` / `1h` 等短格式，null = 不限）：决定屏幕是哪一段证据。 */
   since?: string | null
+  /**
+   * 证据窗口 —— 这块舞台装得下哪一段。
+   *
+   * 重启会换掉一次运行，所以一个重启了 284 次的 Pod，屏幕上的日志只覆盖
+   * 最后这一次运行的输出，更早那些崩溃的现场不在这块屏幕里。这件事以前
+   * 只字未提：刚启动的 Pod 和重启 284 次的 Pod 在界面上长得一模一样。
+   *
+   * 由调用方给（只有它读得到容器的 started_at），LogViewer 不猜、不推算。
+   * 拿不到就什么都不显示 —— 不编一个窗口出来。
+   */
+  evidenceWindow?: string | null
 }>(), {
   podName: '',
   namespace: '',
@@ -75,6 +86,7 @@ const props = withDefaults(defineProps<{
   errorPermission: null,
   downloadScope: 'visible',
   autoFollow: true,
+  evidenceWindow: null,
 })
 
 const emit = defineEmits<{
@@ -3838,6 +3850,14 @@ const helpRows = computed(() => [
           窗口只装得下最近 N 行 —— 这件事以前只字未提，而「更早的日志」
           也没有任何动作能得到。状态栏说清窗口多大，并给一个出口。
         -->
+        <!--
+          证据窗口说在缓冲区大小前面：先知道「这是哪一段」，再知道「这一段
+          有多大」。它只陈述调用方给的事实，不解释 k8s 的日志行为。
+        -->
+        <template v-if="evidenceWindow">
+          <span class="shrink-0 whitespace-nowrap" :title="evidenceWindow">{{ evidenceWindow }}</span>
+          <span aria-hidden="true">·</span>
+        </template>
         <template v-if="windowLines">
           <span aria-hidden="true">·</span>
           <span class="shrink-0 whitespace-nowrap">{{ t('log.windowFull', { lines: windowLines.toLocaleString() }) }}</span>

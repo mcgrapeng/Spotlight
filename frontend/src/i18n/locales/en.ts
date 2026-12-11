@@ -56,14 +56,16 @@ export default {
     switchingScope: 'Switching scope — still showing {scope}',
     actionRequired: 'More to handle',
     actionHint: 'Follow a link to investigate',
-    actionFailedPods: '{count} Failed pods',
-    actionFailedPodsDetail: 'The Pods page is already filtered to Failed',
+    // Verdict-bucket names, not phase names — the same words as
+    // `pods.filterBroken` (Broken) and `pods.filterWatch` (Needs a look).
+    actionBrokenPods: '{count} pods broken',
+    actionBrokenPodsDetail: 'The Pods page is already filtered to Broken',
     actionWarningEvents: '{count} Warning events',
     actionWarningEventsDetail: 'The Events page is already filtered to Warning',
     actionWarningEventsRepeated: 'the same alert has repeated {count} times',
     actionNodesNotReady: '{count} nodes not ready',
     actionNodesNotReadyDetail: 'Node Ready {ready}/{total}',
-    actionFrequentRestarts: '{count} pods restarting frequently',
+    actionNeedsAttention: '{count} pods need a look',
     statHealth: 'Health',
     statPods: 'Total pods',
     statPodsRunning: 'Running {count}',
@@ -83,12 +85,14 @@ export default {
     askAiQuestionWhy: '{topic} — why?',
     askAiQuestionWhat: '{topic} — what does that mean?',
     phaseDistribution: 'Pod phase distribution',
-    actionFrequentRestartsDetail: 'Sorted by restarts, worst first',
+    actionNeedsAttentionDetail: 'Sorted by restarts, worst first',
     restartLeadGap: '{count} more than 2nd place',
     restartLeadTie: 'Level with 2nd place',
-    unitFailedPods: 'failed pods',
+    unitBrokenPods: 'broken pods',
     unitNotReadyNodes: 'nodes not ready',
-    unitRestarts: 'restarts',
+    // 「最高」的对照：这一行的标签是条目计数（N pods），主位上的大数字是
+    // 单个 Pod 的最高重启次数。不标出来就是一行两种度量语义。
+    unitRestarts: 'restarts · worst',
     unitWarningEvents: 'warning events',
     recentActivity: 'Recent activity',
     recentActivityWindow: 'Last 1h',
@@ -102,6 +106,13 @@ export default {
   verdict: {
     frequentRestarts: 'Frequent restarts',
     frequentRestartsLabel: 'Frequent restarts: restarted {count} times, needs a look',
+    // 「频繁重启」 is this product's own coinage, not a K8s field value, so it
+    // is not in the lib/k8sTerms dictionary — and the read-only `viewer` is
+    // exactly the reader who needs it explained. Same entry point as the K8s
+    // terms, via ReasonChip's explicit explanation.
+    frequentRestartsWhat: 'Anything past 10 restarts is marked "needs a look". The ladder is 10 / 100 / 1000 and it only decides whether a pod is worth mentioning, not whether it is well — a pod that restarted 21,320 times is still Running. It has not failed. It needs a person.',
+    frequentRestartsNext: 'Start from the "current instance since" line in the log status bar: a restart replaces a run, so the log only covers what came after it, and the earlier crashes are not on this screen. Then read the container reason and the events tab.',
+    evidenceWindow: 'Current instance: {detail}',
   },
   // ponytail: see zh-CN.ts. The phase names are K8s API field values — the
   // same words kubectl prints — so the English locale keeps them verbatim.

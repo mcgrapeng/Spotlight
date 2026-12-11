@@ -39,6 +39,17 @@ const props = withDefaults(defineProps<{
   context?: string
   tone?: ChipTone
   size?: 'sm' | 'xs'
+  /**
+   * 显式解释，给**不是 K8s 字段值**的判断用。
+   *
+   * 收录词典（lib/k8sTerms）只收 K8s 自己的词。而「频繁重启」是这个产品
+   * 的造词 —— 只读账号分发给应用开发后，恰恰是这种词最需要点开看，可它
+   * 在词典里没有、永远点不开。有了这两个 prop，造词也能带上「是什么 +
+   * 怎么办」，而且还是同一个芯片、同一个入口（WCAG 2.2 对重复出现的
+   * 帮助机制的要求）。
+   */
+  what?: string
+  next?: string
   class?: string
 }>(), {
   tone: 'neutral',
@@ -61,6 +72,14 @@ const termExplanation = computed(() => {
   }
 })
 
+/**
+ * 调用方直接给的解释。词典和句式都没有命中时用它 —— 优先级最低，
+ * 因为词典里的解释是逐条校过的，而这个是各调用点自己写的。
+ */
+const inlineExplanation = computed(() =>
+  props.what ? { what: props.what, next: props.next ?? '' } : null,
+)
+
 const messageExplanation = computed(() => {
   const key = eventExplanationKey(props.message)
   if (!key) return null
@@ -72,8 +91,12 @@ const messageExplanation = computed(() => {
 
 /** 有一段能说清的就开弹层；一段都没有就退回纯文本芯片。 */
 const explanation = computed(() =>
-  termExplanation.value || messageExplanation.value
-    ? { term: termExplanation.value, message: messageExplanation.value }
+  termExplanation.value || messageExplanation.value || inlineExplanation.value
+    ? {
+        term: termExplanation.value,
+        message: messageExplanation.value,
+        inline: inlineExplanation.value,
+      }
     : null,
 )
 
@@ -81,6 +104,7 @@ const explanation = computed(() =>
 const explainLabel = computed(() =>
   termExplanation.value ? t('term.clickToExplain') : t('eventExplain.clickToExplain'),
 )
+// 名实要对得上：只给了显式解释时，入口短语也说「看这个词」。
 const ariaLabel = computed(() =>
   [props.context, props.term, explainLabel.value].filter(Boolean).join('：'),
 )
@@ -138,6 +162,14 @@ const chipClass = computed(() =>
         选字不是跳转），所以解释入口统一在芯片上 —— 弹层里带出原句，这里
         是唯一解释它的地方。
       -->
+      <template v-if="explanation.inline">
+        <p
+          class="font-mono text-xs text-foreground"
+          :class="explanation.term || explanation.message ? 'mt-3 pt-3 border-t border-border' : ''"
+        >{{ term }}</p>
+        <p class="mt-2 text-sm text-foreground">{{ explanation.inline.what }}</p>
+        <p v-if="explanation.inline.next" class="mt-2 text-sm text-muted-foreground">{{ explanation.inline.next }}</p>
+      </template>
       <template v-if="explanation.message">
         <p
           class="font-mono text-xs text-muted-foreground line-clamp-2"

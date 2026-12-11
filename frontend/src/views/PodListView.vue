@@ -12,16 +12,19 @@ import PermissionDenied from '@/components/common/PermissionDenied.vue'
 import PodStatusPill from '@/components/pod/PodStatusPill.vue'
 import { AlertCircle } from '@lucide/vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
+import StatusChip from '@/components/common/StatusChip.vue'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import { cn } from '@/lib/utils'
+import { shortenMiddle } from '@/lib/podName'
 import { containerDotClass, containerStateText, containerTone } from '@/lib/container'
 import {
   podMatchesFilter,
   podNeedsAttention,
   podNeedsStatusChip,
+  podVerdictKind,
   podVerdictTone,
 } from '@/lib/podVerdict'
 import type { ChipTone } from '@/lib/chip'
@@ -233,7 +236,49 @@ function readyOf(p: PodOut) {
 function restartSeverity(p: PodOut): 'attention' | 'normal' {
   return restartTone(p.restart_count) === 'warning' ? 'attention' : 'normal'
 }
+/**
+ * 节点名：去掉域名后缀，一行内**保住两端**。
+ *
+ * 详情页的病历条已经这么做了（lib/podName.shortenMiddle），而这张表和手机
+ * 卡片原来还是 CSS truncate —— 打在末尾，于是 `izuf61fgelb6a8mse0avpyz` 和
+ * `izuf61fgelb6a8mse0avpxz` 在 140px 的列里都变成 `izuf61fgelb6a…`，两个
+ * 节点看起来是同一个。同一类身份丢失，页面守了规则而列表没守。
+ */
 function nodeShort(p: PodOut) { return p.node ? p.node.split('.')[0] : null }
+function nodeShown(p: PodOut) {
+  const short = nodeShort(p)
+  return short ? shortenMiddle(short, 24) : null
+}
+
+/**
+ * 判定的**那句话**。
+ *
+ * 判定不能只靠颜色。实测一行的无障碍名称是「View details for … · 2 of 2
+ * containers ready · 284 restarts」—— **没有一句话说这个 Pod 要人看一眼**。
+ * 行底色、胶囊色调、琥珀数字、aria-hidden 的三角，全是颜色和形状。
+ * PRODUCT.md 写着「状态不能只靠颜色传达」，而这个产品存在的理由要交付的
+ * 那一个状态，恰恰是没写成词的那一个。
+ *
+ * 有 pod 级 reason 时那句话已经由 ReasonChip 说了（CrashLoopBackOff），
+ * 这里只补还没有话可说的那些。重启轴用 ReasonChip（可点开看解释，和详情
+ * 页同一个入口），容器轴用「需要人看一眼」。
+ */
+function verdictWord(p: PodOut): { term: string; explain: boolean } | null {
+  if (!podNeedsAttention(p) || p.reason) return null
+  return podVerdictKind(p) === 'restarts'
+    ? { term: t('verdict.frequentRestarts'), explain: true }
+    : { term: t('pods.filterWatch'), explain: false }
+}
+
+// ponytail: 和 rowClassMap 同一个模式 —— 模板里每行调三次就是 300 次/渲染。
+const verdictWordMap = computed(() => {
+  const m = new Map<string, { term: string; explain: boolean } | null>()
+  for (const p of data.value.items) m.set(`${p.namespace}/${p.name}`, verdictWord(p))
+  return m
+})
+function wordOf(p: PodOut) {
+  return verdictWordMap.value.get(`${p.namespace}/${p.name}`) ?? null
+}
 
 /**
  * 要人看一眼的 Pod 有几个 —— 这一屏唯一亮的数字。
@@ -991,6 +1036,19 @@ const emptyDescription = computed(() => {
                     不是说「这里缺东西」。不出声仍然是对的（不画绿胶囊），
                     但不出声和空着不是一回事。
                   -->
+                  <ReasonChip
+                    v-if="wordOf(row)?.explain"
+                    :term="wordOf(row)!.term"
+                    :context="row.name"
+                    tone="warning"
+                    size="sm"
+                  />
+                  <StatusChip
+                    v-else-if="wordOf(row)"
+                    tone="warning"
+                    size="sm"
+                    :label="wordOf(row)!.term"
+                  />
                   <span
                     v-if="!podNeedsStatusChip(row) && !row.reason"
                     class="text-muted-foreground/60 tabular-nums"
@@ -1047,10 +1105,10 @@ const emptyDescription = computed(() => {
               </td>
               <td class=" max-w-[140px] hidden lg:table-cell" :class="densityClass.cell">
                 <span
-                  v-if="nodeShort(row)"
-                  class="inline-block max-w-full truncate font-mono text-xs text-muted-foreground align-bottom"
+                  v-if="nodeShown(row)"
+                  class="inline-block font-mono text-xs text-muted-foreground align-bottom"
                   :title="row.node ?? undefined"
-                >{{ nodeShort(row) }}</span>
+                >{{ nodeShown(row) }}</span>
                 <span v-else class="text-muted-foreground">—</span>
               </td>
               <td class=" text-right tabular-nums text-xs text-muted-foreground whitespace-nowrap" :class="densityClass.cell">{{ row.age ?? '—' }}</td>
@@ -1096,16 +1154,28 @@ const emptyDescription = computed(() => {
               :phase="row.phase"
               :tone-override="statusTone(row)"
             />
-            <!-- 健康行的「无事」标记，和桌面表格同一句话。 -->
-            <span
-              v-else
-              class="text-muted-foreground/60 tabular-nums"
-              aria-hidden="true"
-            >—</span>
+            <template v-else>
+              <!-- 健康行的「无事」标记，和桌面表格同一句话。 -->
+              <span class="text-muted-foreground/60 tabular-nums" aria-hidden="true">—</span>
+            </template>
+            <!-- 判定的那句话，和桌面表格同一句。 -->
+            <ReasonChip
+              v-if="wordOf(row)?.explain"
+              :term="wordOf(row)!.term"
+              :context="row.name"
+              tone="warning"
+              size="xs"
+            />
+            <StatusChip
+              v-else-if="wordOf(row)"
+              tone="warning"
+              size="xs"
+              :label="wordOf(row)!.term"
+            />
           </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span class="font-mono">{{ row.namespace }}</span>
-            <span v-if="nodeShort(row)" class="font-mono truncate max-w-[140px]">{{ nodeShort(row) }}</span>
+            <span v-if="nodeShown(row)" class="font-mono">{{ nodeShown(row) }}</span>
             <span class="tabular-nums">{{ row.age ?? '—' }}</span>
             <span v-if="row.restart_count > 0"
               :title="t('pods.restartsCount', { count: row.restart_count })"

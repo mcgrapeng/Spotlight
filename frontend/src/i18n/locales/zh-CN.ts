@@ -67,14 +67,16 @@ export default {
     switchingScope: '正在切换范围，下面仍是 {scope} 的数据',
     actionRequired: '其他待处理',
     actionHint: '点链接去查',
-    actionFailedPods: '{count} 个 Failed Pod',
-    actionFailedPodsDetail: 'Pods 页已自动过滤 Failed',
+    // 判定桶的名字，不是 phase 的名字。`pods.filterBroken` / `pods.filterWatch`
+    // 用的就是这两个词，一个事实一个说法。
+    actionBrokenPods: '{count} 个 Pod 坏了',
+    actionBrokenPodsDetail: 'Pods 页已自动过滤「坏了」',
     actionWarningEvents: '{count} 个 Warning 事件',
     actionWarningEventsDetail: 'Events 页已自动过滤 Warning',
     actionWarningEventsRepeated: '同一告警已重复 {count} 次',
     actionNodesNotReady: '{count} 个 Node 未就绪',
     actionNodesNotReadyDetail: '节点就绪 {ready}/{total}',
-    actionFrequentRestarts: '{count} 个 Pod 频繁重启',
+    actionNeedsAttention: '{count} 个 Pod 需要人看一眼',
     statHealth: '健康',
     statPods: 'Pod 总数',
     statPodsRunning: '运行中 {count}',
@@ -94,7 +96,7 @@ export default {
     askAiQuestionWhy: '{topic}，为什么？',
     askAiQuestionWhat: '{topic}，这是什么意思？',
     phaseDistribution: 'Pod 阶段分布',
-    actionFrequentRestartsDetail: '按重启次数倒序，罪魁在前',
+    actionNeedsAttentionDetail: '按重启次数倒序，罪魁在前',
     // ponytail: 那张表原来是一张条形图，每根条的长度是 restarts/max ——
     // 真实集群上的前三名是 21,302 / 21,320 / 21,320，画出来是三条一样长
     // 的满格线。条形图的全部意义是相对大小，相对大小恒等于 1 的时候它
@@ -102,9 +104,12 @@ export default {
     restartLeadGap: '比第 2 名多 {count} 次',
     restartLeadTie: '与第 2 名持平',
     // ponytail: 主位那 48px 放的是数字，数字后面跟一个单位。
-    unitFailedPods: '个失败 Pod',
+    unitBrokenPods: '个坏掉的 Pod',
     unitNotReadyNodes: '个节点未就绪',
-    unitRestarts: '次重启',
+    // 「最高」不是装饰：这一行说的是「N 个 Pod 需要人看一眼」（条目计数），
+    // 而主位上那个 48px 的数字是**单个 Pod 的最高重启次数**，不是这 N 个的
+    // 总和。不标出来，一行里就是两种度量语义。
+    unitRestarts: '次重启 · 最高',
     unitWarningEvents: '个告警事件',
     recentActivity: '最近活动',
     recentActivityWindow: '最近 1h',
@@ -121,6 +126,14 @@ export default {
     frequentRestarts: '频繁重启',
     // 重启轴的判定芯片的读屏名：光说「频繁重启」不说是多少次。
     frequentRestartsLabel: '频繁重启：已重启 {count} 次，需要人看一眼',
+    // 「频繁重启」是这个产品的造词，不在 lib/k8sTerms 的 K8s 词典里 ——
+    // 而只读账号分发给应用开发后，恰恰是这种词最需要点开看。走
+    // ReasonChip 的显式解释，和 K8s 术语同一个入口。
+    frequentRestartsWhat: '重启一过 10 次就标成「需要人看一眼」。这条阶梯是 10 / 100 / 1000，它只决定值不值得提，不判断好坏 —— 一个重启了 21,320 次的 Pod 仍然是 Running，它没失败，它需要人。',
+    frequentRestartsNext: '先看日志底栏那个「当前实例自」的时刻：重启会换掉一次运行，日志只覆盖那之后的输出，更早的崩溃现场不在这块屏幕里。再看容器的 reason 和事件页。',
+    // 证据窗口：只陈述自己的事实（容器的 started_at + 重启次数），
+    // 不替 k8s 的行为下结论。
+    evidenceWindow: '当前实例：{detail}',
   },
   // ponytail: phase 是 K8s API 的字段值，kubectl 的 STATUS 列写的就是
   // Running / Pending / Failed / Succeeded。值班的人同时盯着 kubectl 面板和

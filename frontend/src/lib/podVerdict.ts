@@ -124,8 +124,9 @@ export function podNeedsStatusChip(p: PodFacts): boolean {
  * （podVerdictTone），所以筛选也在前端做：同一个筛选控件一半语义在服务端、
  * 一半在客户端，迟早对不上。
  *
- * phase 值（?status=Failed）是 Dashboard「去看看」的深链兼容路径，按字段
- * 匹配 —— 那张卡数的就是 phase=Failed，它的链接不能断。
+ * phase 值（?status=Failed）按字段匹配。分诊板的行动行现在走判定桶
+ * （?status=error / ?attention=1），这条分支是**旧书签的兼容路径**：外部
+ * 链接里存着 ?status=Failed 的不能断，而它数的确实就是 phase=Failed。
  */
 export function podMatchesFilter(p: PodFacts, filter: string): boolean {
   if (filter === 'all') return true
@@ -139,6 +140,34 @@ export function podMatchesFilter(p: PodFacts, filter: string): boolean {
 export function podVerdictRank(p: PodFacts): number {
   const tone = podVerdictTone(p)
   return tone === 'error' ? 2 : tone === 'warning' ? 1 : 0
+}
+
+/**
+ * 判定桶汇总。分诊板数的就是这几个数，所以它必须从**同一个**数组、
+ * 过**同一个**函数算出来。
+ *
+ * 之前板子上的行动行自己算自己的（phase 计数 + isNoisyRestarts），于是
+ * 一个 ImagePullBackOff、重启不到 10 次的 Pod 哪一行行动行都上不了，而
+ * 列表把它染红、算进「只看待处理」。同一个问题的两个答案。
+ *
+ * 这也让板子和列表**结构上不可能**不一致：只要两者读同一份数组就不可能。
+ * 把计数放到后端则会复制一份判定策略，那是另一个会漂的实现。
+ */
+export function verdictBuckets<T extends PodFacts>(pods: T[]): {
+  error: T[]
+  warning: T[]
+  ok: T[]
+} {
+  const error: T[] = []
+  const warning: T[] = []
+  const ok: T[] = []
+  for (const p of pods) {
+    const tone = podVerdictTone(p)
+    if (tone === 'error') error.push(p)
+    else if (tone === 'warning') warning.push(p)
+    else ok.push(p)
+  }
+  return { error, warning, ok }
 }
 
 /**

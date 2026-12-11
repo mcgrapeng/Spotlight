@@ -23,19 +23,6 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ReasonChip from '@/components/common/ReasonChip.vue'
 import { readApiError } from '@/lib/apiError'
 import { shortenMiddle, workloadPrefix } from '@/lib/podName'
-
-/**
- * 病历条上显示的名字：一行，但保住两端。
- *
- * `truncate` 打在末尾会把两个只差尾巴的 Pod 变成同一个 `fab-agent-…`；
- * 换行则会把日志挤没（390px 实测名字折 5 行时日志只剩 3 行）。
- * shortenMiddle 在一行内把 rs 哈希和 pod 哈希都留下。完整名字在 title
- * 和「详情」页签里。
- *
- * 36 是字符预算：14px 等宽 ≈ 8.4px/字，302px < 318px（390px 减去侧距
- * 和返回键后那一行的宽度），不会触发 CSS 的二次截断。
- */
-const nameShown = computed(() => shortenMiddle(pod.value?.name ?? '', 36))
 import { cn, formatNumber } from '@/lib/utils'
 import { containerDotClass, containerTone } from '@/lib/container'
 import {
@@ -43,7 +30,6 @@ import {
   podVerdictKind,
   podVerdictTone,
 } from '@/lib/podVerdict'
-import StatusChip from '@/components/common/StatusChip.vue'
 import { restartTextClass } from '@/lib/restart'
 import dayjs from '@/utils/dayjs'
 import type { PodOut, LogLineOut, EventOut } from '@/api/types'
@@ -116,6 +102,19 @@ const verdictLabel = computed(() => brokenContainers.value[0]?.reason ?? null)
  * 列表点进详情，第一眼看到的是绿色「运行中」——而那正是 PRODUCT.md
  * 开头那句指责 Kubernetes Dashboard 的话。
  */
+/**
+ * 病历条上显示的名字：一行，但保住两端。
+ *
+ * `truncate` 打在末尾会把两个只差尾巴的 Pod 变成同一个 `fab-agent-…`；
+ * 换行则会把日志挤没（390px 实测名字折 5 行时日志只剩 3 行）。
+ * shortenMiddle 在一行内把 rs 哈希和 pod 哈希都留下。完整名字在 title
+ * 和「详情」页签里。
+ *
+ * 36 是字符预算：14px 等宽 ≈ 8.4px/字，302px < 318px（390px 减去侧距
+ * 和返回键后那一行的宽度），不会触发 CSS 的二次截断。
+ */
+const nameShown = computed(() => shortenMiddle(pod.value?.name ?? '', 36))
+
 const verdictTone = computed(() => podVerdictTone(pod.value ?? {}))
 
 /** 判定是哪一条轴说了话：决定旁边的芯片说哪句。 */
@@ -158,6 +157,30 @@ function containerPhase(c: { state: string; ready?: boolean; reason?: string | n
 // 仪表盘 hero 是琥珀、在重启条是红、在这一条事实条上还是红。
 const restartTone = restartTextClass
 
+/**
+ * 证据窗口 —— 这块日志舞台装得下哪一段。
+ *
+ * 重启会换掉一次运行，所以 284 次重启的 Pod，屏幕上的日志**只有最后这一次**
+ * 运行的输出，更早那些崩溃的现场不在这里。这件事以前只字未提：一个刚启动的
+ * Pod 和一个重启了 284 次的 Pod，在界面上长得一模一样。
+ *
+ * 只陈述我们自己有的事实（容器的 `started_at` + 重启次数），不替 k8s 的
+ * 日志行为下结论 —— 那是没核实过的话，写进界面就是编事实。
+ *
+ * 只在真的有容器带 started_at 时给，拿不到就什么都不说，不编一个窗口。
+ */
+const evidenceWindow = computed(() => {
+  const parts = (pod.value?.containers ?? [])
+    .filter((c) => c.started_at)
+    .map((c) => {
+      const since = dayjs(c.started_at!).format('MM-DD HH:mm')
+      return c.restart_count > 0
+        ? `${c.name} ${since} (${t('pods.restartsCount', { count: c.restart_count })})`
+        : `${c.name} ${since}`
+    })
+  return parts.length ? t('verdict.evidenceWindow', { detail: parts.join(' · ') }) : null
+})
+
 const name = computed(() => String(route.params.name ?? ''))
 const namespace = computed(() => String(route.params.namespace ?? cluster.activeNamespace))
 
@@ -176,9 +199,14 @@ function openAIAnalyzer() {
   const selection = selectedLogsForAI.value
   const useSelection = selection.length > 0
   const source = useSelection ? selection : filteredLogsForAI.value
+  // 预填「为什么」—— 判定已经知道了，别让读者自己起头。能问出「为什么」
+  // 的只有 Pod 相关的判定（容器坏了说容器的 reason，重启多说「频繁重启」）；
+  // 没判定可说时不预填，用面板自己的默认问题。
+  const why = verdictLabel.value ?? (verdictKind.value === 'restarts' ? t('verdict.frequentRestarts') : null)
   ai.openAnalyze({
     namespace: namespace.value,
     name: name.value,
+    question: why ? t('dashboard.askAiQuestionWhy', { topic: `${name.value} ${why}` }) : undefined,
     // 日志数组是最新在前；AI 面板按「最后 N 行」取片段，prompt 也告诉模型
     // most recent last —— 所以这里反转成时间正序。
     logContent: [...source].reverse().map((l) => l.content).join('\n'),
@@ -552,11 +580,22 @@ function searchByName() {
       -->
       <PodStatusPill :phase="pod.phase" :tone-override="verdictTone" class="shrink-0" />
       <ReasonChip v-if="verdictLabel" :term="verdictLabel" tone="error" size="xs" />
-      <StatusChip
+      <!--
+        重启轴的判定也走 ReasonChip。
+
+        容器轴拿的是可点、带「是什么 + 怎么办」的芯片，重启轴原来只是一枚
+        死的 StatusChip —— 同一张病历条上两条判定轴两种组件、两种待遇。而
+        「频繁重启」是产品的造词，词典里没有，恰恰是只读账号上的应用开发最
+        需要点开看的那个词。ReasonChip 的显式解释（what / next）接住了它。
+      -->
+      <ReasonChip
         v-else-if="verdictKind === 'restarts'"
-        tone="warning" size="xs"
-        :label="t('verdict.frequentRestarts')"
-        :title="t('verdict.frequentRestartsLabel', { count: pod.restart_count })"
+        :term="t('verdict.frequentRestarts')"
+        :context="pod.name"
+        tone="warning"
+        size="xs"
+        :what="t('verdict.frequentRestartsWhat')"
+        :next="t('verdict.frequentRestartsNext')"
         class="shrink-0"
       />
       <span class="hidden xl:inline text-xs text-muted-foreground font-mono truncate">
@@ -707,6 +746,7 @@ function searchByName() {
             <h2 class="sr-only">{{ t('pod.containerLogs') }}</h2>
               <LogViewer
                 ref="logViewer"
+                :evidence-window="evidenceWindow"
                 :lines="logLines"
                 v-model:streaming="logStreaming"
                 v-model:auto-follow="logAutoFollow"

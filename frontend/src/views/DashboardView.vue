@@ -5,6 +5,7 @@ import { podsApi } from '@/api/endpoints'
 import { useClusterStore } from '@/stores/cluster'
 import { useAiStore } from '@/stores/ai'
 import { useCachedFetch } from '@/composables/useCachedFetch'
+import { usePodList } from '@/composables/usePodList'
 import { useRefreshOnVisible } from '@/composables/useRefreshOnVisible'
 import { useRelativeTime } from '@/composables/useRelativeTime'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -13,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn, formatNumber } from '@/lib/utils'
 import { isNoisyRestarts } from '@/lib/restart'
+import { restartCountOf, verdictBuckets } from '@/lib/podVerdict'
 import PodStatusPill from '@/components/pod/PodStatusPill.vue'
 import PhaseBar, { type PhaseSlice } from '@/components/common/PhaseBar.vue'
 import RestartList from '@/components/common/RestartList.vue'
@@ -102,6 +104,27 @@ const statsFetch = useCachedFetch<DashboardOut>({
   errorFallback: t('state.error'),
   ttlMs: 30_000,
 })
+
+/**
+ * 行动行的判定汇总。**必须**从 Pod 列表算，不从 stats 算。
+ *
+ * 板子回答「先看谁」，列表回答「谁需要看」—— 两个答案必须出自同一个
+ * 函数，否则同一个 Pod 在两处意见不一。之前行动行用的是
+ * `phaseCounts.failed`（裸 phase）加 `isNoisyRestarts`（只有重启轴），于是
+ * 一个 ImagePullBackOff、重启不到 10 次的 Pod 哪一行都上不了，而列表把它
+ * 染红、算进「只看待处理」。
+ *
+ * 代价是一次 `/pods`：gzip 后 21KB（310 个 Pod，实测），而 `usePodList`
+ * 自带 30 秒 localStorage 缓存、与 Pods 页共享同一个键，所以首屏一次、
+ * 切页不重付。把计数搬到后端则会复制一份判定策略，那才是真的贵。
+ */
+const podSearch = ref('')
+const podList = usePodList({
+  cluster: computed(() => cluster.activeCluster),
+  namespace: computed(() => cluster.activeNamespace),
+  search: podSearch,
+})
+const verdict = computed(() => verdictBuckets(podList.data.value.items))
 
 /**
  * 屏幕上那份快照是不是正在被换成另一个范围。
@@ -293,15 +316,25 @@ const actionItems = computed<Array<{
     metric: { value: string; unit: string }
   }> = []
 
-  if (phaseCounts.value.failed > 0) {
+  // ponytail: 这一行数的是**判定桶**，不是 phase。
+  //
+  // 原来是 `phaseCounts.failed`，而那是一个字段计数穿上了判定的颜色。真正
+  // 坏掉的 Pod 往往 phase 还是 Running（CrashLoopBackOff），或者从没跑到
+  // Failed（ImagePullBackOff）—— 按 phase 数就数不到它们，而列表看得见。
+  // phase 计数只留在「阶段分布」那根条里，那里明确标注它说的是 phase。
+  //
+  // 链接是 ?status=error（判定桶），不是 ?status=Failed（phase）。后者的兼容
+  // 路径仍留在 lib/podVerdict.ts 里 —— 旧书签不该断。
+  const broken = verdict.value.error.length
+  if (broken > 0) {
     items.push({
       severity: 'critical',
-      label: t('dashboard.actionFailedPods', { count: phaseCounts.value.failed }),
-      detail: t('dashboard.actionFailedPodsDetail'),
-      link: { name: 'pods', query: { status: 'Failed' } },
+      label: t('dashboard.actionBrokenPods', { count: broken }),
+      detail: t('dashboard.actionBrokenPodsDetail'),
+      link: { name: 'pods', query: { status: 'error' } },
       metric: {
-        value: formatNumber(phaseCounts.value.failed),
-        unit: t('dashboard.unitFailedPods'),
+        value: formatNumber(broken),
+        unit: t('dashboard.unitBrokenPods'),
       },
     })
   }
@@ -322,26 +355,35 @@ const actionItems = computed<Array<{
     }
   }
 
-  // ponytail: 频繁重启排在告警事件前面。两者严重级别相同（都是 warning），
-  // 排序是稳定的，所以谁先入队谁排前面。「3 个 Pod 频繁重启（最高 21,320 次）」
-  // 点名了要看的对象，「25 个 Warning 事件」只是一个计数 —— 而告警计数里
+  // ponytail: 这一行是**整个 warning 判定桶**，不只是重启多的那几个。
+  //
+  // 原来只数 `isNoisyRestarts`（>= 10），于是「在跑但没就绪」（就绪探针
+  // 挂了 62 天那种）重启次数安静，它哪一行行动行都上不了 —— 而列表把它
+  // 标成「需要人看一眼」。同一个问题，两个答案。
+  //
+  // 频繁重启排在告警事件前面。两者严重级别相同（都是 warning），排序是
+  // 稳定的，所以谁先入队谁排前面。「N 个 Pod 需要人看一眼（最高 284 次）」
+  // 点名了要看的对象，「N 个 Warning 事件」只是一个计数 —— 而告警计数里
   // 往往就是同一个崩溃循环，换个单位说了一遍。
-  const noisy = (stats.value?.restart_top ?? []).filter(p => isNoisyRestarts(p.restarts)).slice(0, 3)
-  if (noisy.length > 0) {
-    const worst = Math.max(...noisy.map(p => p.restarts))
+  const attention = verdict.value.warning
+  if (attention.length > 0) {
+    const worst = Math.max(...attention.map(p => restartCountOf(p)))
     items.push({
       severity: 'warning',
-      label: t('dashboard.actionFrequentRestarts', { count: noisy.length }),
+      label: t('dashboard.actionNeedsAttention', { count: attention.length }),
       // 详情说人话：具体是哪几个 Pod 交给「频繁重启」那张表。
-      detail: t('dashboard.actionFrequentRestartsDetail'),
-      // ponytail: 链接把 Pod 表按重启次数倒序打开。
+      detail: t('dashboard.actionNeedsAttentionDetail'),
+      // ponytail: 链接把「只看待处理」和「按重启倒序」一起打开。
       //
-      // 之前是 { name: 'pods' } —— 287 个 Pod 按名字排，罪魁不在视野里。
-      // 首屏那个「去看看」承诺的是「3 个 Pod 频繁重启」，点进去却要读者
-      // 自己再点一次表头才知道该看哪一列。
-      link: { name: 'pods', query: { sort: 'restarts', dir: 'desc' } },
-      // 21,320 是这一屏里最刺眼的数字，之前它躺在右下角 16px 的表里。
+      // 之前是 { sort: 'restarts', dir: 'desc' } —— 287 个 Pod 按重启排，
+      // 罪魁在第一行但 286 个健康的也在里面。现在两个条件一起给，读者
+      // 落地看到的就是这 N 个。
+      link: { name: 'pods', query: { attention: '1', sort: 'restarts', dir: 'desc' } },
+      // 284 是这一屏里最刺眼的数字，之前它躺在右下角 16px 的表里。
       // 48px 的主位应该放数字，不是放一句短语。
+      //
+      // 但它说的是**单个 Pod 的最高值**，不是这 N 个的总和 —— 单位里标
+      // 出「最高」，否则一行里是两种度量语义。
       metric: { value: formatNumber(worst), unit: t('dashboard.unitRestarts') },
     })
   }
@@ -556,29 +598,44 @@ const recentActivity = computed(() => {
       <div v-if="heroAction" class="relative flex items-stretch border-b border-border lamp-row">
         <router-link
           :to="heroAction.link"
-          class="relative flex flex-1 min-w-0 items-center gap-3 px-4 py-3 transition-colors ease-app dur-fast hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring after:absolute after:inset-0 after:content-['']"
+          class="relative flex flex-1 min-w-0 items-center gap-3 px-4 py-3 transition-colors ease-app dur-fast hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring after:absolute after:inset-0 after:content-[''] max-sm:flex-wrap"
         >
-          <span class="next-cursor" aria-hidden="true" />
-          <span
-            class="acuity-cell"
-            :class="heroAction.severity === 'critical' ? 'bg-error' : 'bg-warning'"
-            aria-hidden="true"
-          />
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-semibold text-foreground">{{ heroTitle }}</div>
-            <div class="text-xs text-muted-foreground truncate">{{ heroDetail }}</div>
+          <!--
+            窄屏两行，不是挤成一团。
+
+            390 上判定句原来被挤成三行折行、支撑句截成「Sorted b…」，而
+            284 + 次重启 + 去看看 + 问 AI 占着同一行 —— 这一行的职责是说
+            *是什么*，被切掉的恰恰是那个数字的含义。
+
+            所以 sm 以下：第一行是判定句（身份那行），第二行是数字 + 单位 +
+            动作。灯边和严重度格子留在第一行。判定句不截断（sm:truncate），
+            宁可换行也不少字。
+          -->
+          <div class="flex flex-1 min-w-0 items-center gap-2">
+            <span class="next-cursor" aria-hidden="true" />
+            <span
+              class="acuity-cell shrink-0"
+              :class="heroAction.severity === 'critical' ? 'bg-error' : 'bg-warning'"
+              aria-hidden="true"
+            />
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-semibold text-foreground">{{ heroTitle }}</div>
+              <div class="text-xs text-muted-foreground sm:truncate">{{ heroDetail }}</div>
+            </div>
           </div>
-          <span
-            v-if="heroMetric"
-            :key="heroValueKey"
-            class="font-mono tabular-nums text-2xl md:text-3xl font-bold tracking-tight shrink-0"
-            :class="[heroTone, heroValueKey > 0 ? 'animate-value-in' : '']"
-          >{{ heroMetric.value }}</span>
-          <span v-if="heroMetric" class="text-xs text-muted-foreground shrink-0">{{ heroMetric.unit }}</span>
-          <span class="inline-flex items-center gap-1 text-xs font-medium text-foreground shrink-0">
-            {{ t('dashboard.heroOpen') }}
-            <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
-          </span>
+          <div class="flex items-center gap-2 shrink-0 max-sm:basis-full max-sm:pl-6">
+            <span
+              v-if="heroMetric"
+              :key="heroValueKey"
+              class="font-mono tabular-nums text-2xl md:text-3xl font-bold tracking-tight shrink-0"
+              :class="[heroTone, heroValueKey > 0 ? 'animate-value-in' : '']"
+            >{{ heroMetric.value }}</span>
+            <span v-if="heroMetric" class="text-xs text-muted-foreground shrink-0">{{ heroMetric.unit }}</span>
+            <span class="inline-flex items-center gap-1 text-xs font-medium text-foreground shrink-0">
+              {{ t('dashboard.heroOpen') }}
+              <ChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
+            </span>
+          </div>
         </router-link>
         <button
           type="button"

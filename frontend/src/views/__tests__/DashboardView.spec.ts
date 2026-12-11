@@ -32,8 +32,39 @@ vi.mock('@/stores/ai', () => ({
   useAiStore: () => ({ open: false, openAsk: vi.fn(), openAnalyze: vi.fn(), close: vi.fn() }),
 }))
 
+/**
+ * 行动行现在从 Pod 列表算判定桶（lib/podVerdict 的 verdictBuckets），不再从
+ * stats 的 phase 计数算。所以这里也要给列表 —— 否则判定桶是空的，行动行
+ * 一行都不渲染，测的就不是同一件事了。
+ *
+ * 3 个 21,320 次重启的（warning 桶）+ 2 个健康的（ok 桶），和上面那份
+ * stats 里的 restart_top 对得上。
+ */
+function podOf(name: string, restarts: number) {
+  return {
+    name, namespace: 'default', phase: 'Running', node: 'node-1',
+    pod_ip: '10.0.0.1', age: '1d', reason: null, message: null, labels: {},
+    restart_count: restarts, owner_kind: 'ReplicaSet', owner_name: name,
+    cluster: 'demo-cluster',
+    containers: [{ name: 'app', image: 'app:1', ready: true, state: 'running', reason: null }],
+  }
+}
+const podListFixture = {
+  total: 287,
+  items: [
+    podOf('tempo-distributed-query-658f6bc', 21320),
+    podOf('tempo-distributed-query-658f6bd', 21320),
+    podOf('loki-write-0', 21320),
+    podOf('healthy-a', 0),
+    podOf('healthy-b', 0),
+  ],
+}
+
 vi.mock('@/api/endpoints', () => ({
-  podsApi: { stats: vi.fn(async () => structuredClone(stats)) },
+  podsApi: {
+    stats: vi.fn(async () => structuredClone(stats)),
+    list: vi.fn(async () => structuredClone(podListFixture)),
+  },
 }))
 
 import DashboardView from '../DashboardView.vue'
@@ -71,9 +102,9 @@ describe('DashboardView hero', () => {
     const wrapper = mountDashboard()
     await flushPromises()
     const text = wrapper.text()
-    // 「3 个 Pod 频繁重启」只出现一次：以前主位和行动卡第一行讲的是同一句
+    // 「3 个 Pod 需要人看一眼」只出现一次：以前主位和行动卡第一行讲的是同一句
     // 话，中间隔 60px，看的人会当成渲染 bug。
-    const occurrences = text.split('3 个 Pod 频繁重启').length - 1
+    const occurrences = text.split('3 个 Pod 需要人看一眼').length - 1
     expect(occurrences).toBe(1)
     // 剩下的那项（25 个 Warning 事件）出现在下面的卡里。
     expect(text).toContain('25 个 Warning 事件')
@@ -111,21 +142,25 @@ describe('DashboardView hero', () => {
     expect(wrapper.text()).not.toContain('其他待处理')
     const rows = wrapper.findAll('section a')
     expect(rows.length).toBe(2) // 频繁重启 + 告警：两件事，两行
-    expect(rows[0].text()).toContain('3 个 Pod 频繁重启')
+    expect(rows[0].text()).toContain('3 个 Pod 需要人看一眼')
     expect(rows[1].text()).toContain('25 个 Warning 事件')
   })
 
   it('hides the action card when the hero covers everything', async () => {
-    const statsMock = (await import('@/api/endpoints')).podsApi.stats as unknown as ReturnType<typeof vi.fn>
-    statsMock.mockResolvedValue({ ...stats, restart_top: [], warning_events: 0 })
+    // 行动行现在来自 Pod 列表的判定桶，所以光清 restart_top 不够 ——
+    // 列表里那 3 个 21,320 次重启的仍然会撑起一行。
+    const api = (await import('@/api/endpoints')).podsApi as unknown as { stats: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> }
+    api.stats.mockResolvedValue({ ...stats, restart_top: [], warning_events: 0 })
+    api.list.mockResolvedValue({ total: 2, items: [podOf('healthy-a', 0), podOf('healthy-b', 0)] })
     const wrapper = mountDashboard()
     await flushPromises()
     expect(wrapper.text()).not.toContain('需要处理')
   })
 
   it('shows a quiet all-clear when there is nothing to handle', async () => {
-    const statsMock = (await import('@/api/endpoints')).podsApi.stats as unknown as ReturnType<typeof vi.fn>
-    statsMock.mockResolvedValue({ ...stats, restart_top: [], warning_events: 0 })
+    const api = (await import('@/api/endpoints')).podsApi as unknown as { stats: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> }
+    api.stats.mockResolvedValue({ ...stats, restart_top: [], warning_events: 0 })
+    api.list.mockResolvedValue({ total: 2, items: [podOf('healthy-a', 0), podOf('healthy-b', 0)] })
     const wrapper = mountDashboard()
     await flushPromises()
     expect(wrapper.text()).toContain('一切正常')
