@@ -182,6 +182,12 @@ test.describe('全功能走查（真实集群）', () => {
 
   // ---------- 总览 ----------
   test('hero 有数字，「去看看」跳到排好序的 Pod 列表', async ({ page }) => {
+    // 哪一条行动行拿到 hero 位取决于数据：mock fixture 的两个 Pod 重启 0 / 3 次，
+    // 判定桶为空，hero 是告警事件项（跳 /pods?status=error）；真实集群有 284 次
+    // 重启的 Pod，hero 才是重启项。断言写死重启项的 URL，在 mock 栈上测的是
+    // fixture 的形状而不是产品 —— 同「事件页正常筛选」那条，只在真实栈上跑。
+    test.skip(!process.env.E2E_BASE_URL,
+      '需要真实后端栈（dev 配置）：hero 位由集群数据决定，fixture 下不是重启项')
     await page.goto('/dashboard')
     const go = page.getByText('去看看').first()
     await expect(go).toBeVisible()
@@ -463,8 +469,22 @@ test.describe('全功能走查（真实集群）', () => {
     const withProbe = items.find((e: any) => /Readiness probe failed/.test(e.message || ''))
     test.skip(!withProbe, '集群当前没有探针失败事件')
     await page.goto('/events')
-    await page.locator('button').filter({ hasText: /^Unhealthy$/ }).first().click()
+    // 点的是**那一条** Readiness 事件的芯片，不是页面上第一枚 Unhealthy。
+    // 三种探针（startup / readiness / liveness）的 reason 都是 Unhealthy，而事件
+    // 按时间倒序排 —— 哪一条在第一行取决于集群此刻的状态。绑第一枚等于把
+    // 断言建在行序上：startup 排在前面时，弹层给的是启动探针的解释，而断言
+    // 写死了「就绪探针没过」，于是测试报的是「产品没解释」，而产品解释的是
+    // 另一句。
+    //
+    // 卡片自带 `data-event-key`（= type + reason + namespace + involved_kind +
+    // message），用 message 定位到具体那张卡，而不是靠 DOM 层级猜。
+    const card = page.locator('[data-event-key]')
+      .filter({ hasText: withProbe.message.slice(0, 60) })
+      .first()
+    await expect(card, '事件列表里应当有这条探针失败事件').toBeVisible()
+    await card.locator('button').filter({ hasText: /^Unhealthy$/ }).first().click()
     await expect(page.locator('body')).toContainText('就绪探针没过')
+    // 弹层里带出原句 —— 读者要能对着那句话看解释。
     await expect(page.locator('body')).toContainText('Readiness probe failed')
     await page.keyboard.press('Escape')
   })
