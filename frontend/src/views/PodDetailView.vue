@@ -553,7 +553,7 @@ function searchByName() {
   -->
   <div
     v-else-if="pod"
-    class="flex flex-col transition-[padding] ease-app dur-base"
+    class="flex flex-col"
     :class="ai.open ? 'pr-[360px]' : ''"
     :style="{ height: 'calc(100dvh - var(--app-header-h))', minHeight: LOG_STAGE_MIN_H }"
   >
@@ -570,9 +570,19 @@ function searchByName() {
       任何一行只要伸到那里就被盖。chrome 排在 Tabs 里、工作区之外，单独给
       工作区加 padding 管不到它们。
 
-      过渡只给 padding —— 不要 transition-all（会连 flex 的布局抖动一起过渡）。
-      三处共用一条 transition：根、两行 chrome 本身不需要（它们跟着根一起缩），
-      只有根动。
+      **不让位不做过渡。** 原来这里有 `transition-[padding] dur-base`（200ms），
+      而停靠面板自己是不带入场动画的 —— 它在 0ms 就位，内容却要 200ms 才缩
+      完。两者不同步，中间有约 100ms 的窗口：页签与收藏/刷新/AI 三枚按钮已经
+      被面板盖住（实测 `elementFromPoint` 返回面板的 H2），而它们还没让开。
+      面板打开的那一下，读者看到的是控件被盖住、然后自己从面板底下退出来。
+
+      修法不是把面板也改成 200ms 滑入 —— DESIGN.md 写明停靠面板**不滑入**
+      （推开日志本身就是它的出场方式，再叠一个滑入是同一个动作发生两次）。
+      所以让内容瞬时到位：面板就位时内容已经让开了。
+
+      这也让 padding 过渡从 DESIGN.md 的「布局属性过渡」例外里退出 —— 那张表
+      只收三处，且它们的语义都是「尺寸变化本身」，而这里尺寸变化是面板已经
+      到达的结果。
     -->
     <Tabs v-model="tab" class="flex-1 min-h-0 flex flex-col">
     <!--
