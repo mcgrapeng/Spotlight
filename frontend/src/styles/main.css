@@ -762,20 +762,52 @@
 
 /* Reduced motion */
 /*
- * 减少动态效果。
+ * 减少动态效果 —— **更少、更温和，不是零**。
  *
- * `animation-iteration-count: 1` 是新加的：只压 duration 而不压迭代次数的话，
- * 无限动画（animate-spin / animate-pulse）会变成 0.01ms 一圈的空转 —— 画面
- * 不动，CPU 照转。
+ * 以前这里是三条 `*` 规则：animation-duration / transition-duration 全压到
+ * 0.01ms，iteration-count 压到 1。那确实让界面不动了，但它把**帮助理解的
+ * 淡入和颜色过渡一起砍了** —— 浮层不再淡入、新到的错误行不再变色、按下
+ * 反馈整个消失。减少动态效果要的是「别让我看到位移和缩放」，不是「把状态
+ * 变化也藏起来」。
  *
- * `transition-duration` 照旧全压。实测它把按钮的 duration 变成 1e-05s，但
- * 终态照常生效（颜色还是变），只是不再渐变 —— 减少动态效果要的正是这个。
+ * 现在的做法分三件事：
+ *
+ *   1. **过渡只留颜色与透明度。** `transition-property` 收成一份白名单，
+ *      位置 / 尺寸 / 阴影的变化直接到位、不再渐变。颜色和透明度保留 ——
+ *      它们不产生运动，却告诉读者「有什么东西变了」。
+ *   2. **动画去掉位移与缩放。** tailwindcss-animate 的 `enter` / `exit`
+ *      和 `value-in` 在这里重定义成只有 opacity 的同名 keyframes（同名后定义
+ *      者胜），于是浮层照旧淡入，只是不再滑、不再缩放。
+ *   3. **旋转与无限循环去掉。** `animate-spin` 是纯运动；`iteration-count: 1`
+ *      留着 —— 只压 duration 而不压迭代次数的话，无限动画会变成一圈空转，
+ *      画面不动而 CPU 照转。
+ *
+ * 组件自己的 reduced-motion 分支（LogViewer 的 `arrivalFlashClass`、haptics）
+ * 读的是同一条媒体查询，不受这里影响。
  */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-property:
+      color, background-color, border-color, opacity, fill, stroke !important;
+  }
+  /* 旋转是纯运动；pulse 是 opacity，保留。 */
+  .animate-spin {
+    animation: none !important;
+  }
+  @keyframes enter {
+    from { opacity: var(--tw-enter-opacity, 1); }
+  }
+  @keyframes exit {
+    to { opacity: var(--tw-exit-opacity, 1); }
+  }
+  @keyframes value-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  /* 按下反馈是缩放，属于运动。 */
+  button:not(:disabled):active {
+    scale: 1;
   }
 }
 
