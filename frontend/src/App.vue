@@ -36,9 +36,17 @@ const { t } = useI18n()
 const { resolved: theme } = useTheme()
 
 // 登录页不该渲染在应用外壳里。
+//
 // 之前 App.vue 无条件用 AppLayout 包 router-view，于是未认证用户看到的是
 // 侧栏 + 集群/namespace 选择器 + 语言切换器 —— 一个他还进不去的应用的导航。
 // 功能上也不对：未登录时能浏览集群上下文。
+//
+// **实测这个注释一直是假的。** `isBareRoute` 只 gate 了 CommandPalette 和
+// AIPanel，而 AppLayout 是无条件渲染的：未认证访问 /login，页面上有侧栏、
+// aside、集群选择器、两个 skip link、「问 AI」按钮、「设置」链接，侧栏的
+// 「设置」实测可命中（40×40）。而 `68366b45` 写下这句注释时的意图从未落地。
+//
+// 现在让它兑现：`isBareRoute` 决定用不用外壳。
 const isBareRoute = computed(() => route.name === 'login')
 // Pod 详情页把 AI 面板停靠在日志舞台右侧（不遮罩、不模态），
 // 因为「看着日志做分析」是这一页的核心动作，不是弹层。
@@ -118,10 +126,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- 登录页是裸路由：出错就整页换成错误界面（它本来就没有外壳可以留）。 -->
+  <!--
+    登录页是裸路由：没有外壳，出了错也就没有外壳可以留，所以整页换成错误界面。
+    `isBareRoute` 为真时这一支直接渲染 router-view，不经过 AppLayout。
+  -->
   <div
     v-if="fatal && isBareRoute"
-    class="min-h-screen flex flex-col items-center justify-center gap-4 px-4 text-center"
+    class="min-h-dvh flex flex-col items-center justify-center gap-4 px-4 text-center"
     role="alert"
   >
     <AlertTriangle :size="32" class="text-warning" :stroke-width="1.5" aria-hidden="true" />
@@ -132,6 +143,7 @@ onUnmounted(() => {
       {{ t('fatal.reload') }}
     </Button>
   </div>
+  <router-view v-else-if="isBareRoute" />
 
   <AppLayout v-else @open-palette="palette?.open()">
     <div

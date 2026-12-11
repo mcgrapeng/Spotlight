@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
 import AppSelect from '@/components/ui/AppSelect.vue'
 import LogoMark from '@/components/common/LogoMark.vue'
+import ThemeToggle from '@/components/common/ThemeToggle.vue'
+import LocaleSwitcher from '@/i18n/LocaleSwitcher.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { ProviderField } from '@/api/endpoints'
 
@@ -156,7 +158,7 @@ async function onRetryClusters() {
 </script>
 
 <template>
-  <div class="min-h-[80vh] flex items-center justify-center px-4">
+  <div class="min-h-dvh flex flex-col items-center justify-center px-4 py-8">
     <Card class="w-full max-w-sm p-0 overflow-hidden">
       <CardContent class="p-8">
         <div class="text-center mb-6">
@@ -253,7 +255,7 @@ async function onRetryClusters() {
                   type="checkbox"
                   true-value="true"
                   false-value=""
-                  class="h-4 w-4 rounded border-input accent-foreground"
+                  class="h-4 w-4 rounded-sm border-input accent-foreground"
                   :disabled="auth.busy"
                 >
                 <span>{{ fieldLabel(f) }}</span>
@@ -377,5 +379,21 @@ async function onRetryClusters() {
         </form>
       </CardContent>
     </Card>
+
+    <!--
+      偏好（主题 / 语言）。
+
+      这一页现在不套应用外壳（见 App.vue 的 `isBareRoute`），而偏好原来只住在
+      侧栏底部和设置页 —— 于是未登录的读者在这张页面上一个都改不了。界面语言
+      跟随浏览器，所以读不懂当前语言的人恰恰是最需要切换器的那一个，而它不
+      在他看得见的任何地方。
+
+      放在卡片**下面**，不是卡片里：它们不属于登录这件事，也不该在一张窄卡里
+      和凭据字段抢位置。
+    -->
+    <div class="mt-6 flex items-center gap-2">
+      <ThemeToggle />
+      <LocaleSwitcher />
+    </div>
   </div>
 </template>

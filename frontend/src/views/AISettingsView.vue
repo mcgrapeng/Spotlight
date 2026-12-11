@@ -33,6 +33,14 @@ const { data: _raw, loading, error, errorStatus, errorPermission, reload: load }
 )
 const providers = computed(() => _raw.value ?? [])
 
+/**
+ * 没权限管理模型（403）。
+ *
+ * 列表区靠它换成 `PermissionDenied`，页头的「添加」也靠它不渲染 ——
+ * 同一个事实，一个名字。
+ */
+const permissionDenied = computed(() => errorStatus.value === 403)
+
 function openCreate() {
   editing.value = undefined
   dialogOpen.value = true
@@ -111,13 +119,24 @@ async function setDefault(p: AIProviderOut) {
 
 <template>
   <PageHeader :title="t('route.ai')" :subtitle="t('ai.subtitle')">
-    <template #actions>
+    <!--
+      403 时不渲染「添加」。
+
+      实测：把 ai.manage 裁掉之后，页面正文正确换成「没有权限查看 AI 模型设置」
+      （没有重试按钮），而右上角那枚「Add provider」仍然是实的、可点的 ——
+      一个明确没权限的人看到了一个可用的创建入口，点了会打开一张他提交不了
+      的表单。
+
+      `permissionDenied` 就是正文那个判断，同一个事实；这里只是让页头的
+      动作跟着它走，而不是两处各说一套。
+    -->
+    <template v-if="!permissionDenied" #actions>
       <Button size="sm" @click="openCreate">
         <Plus :size="14" :stroke-width="1.75" class="mr-1" />
         {{ t('ai.addTitle') }}
       </Button>
     </template>
-    <template #extra>
+    <template v-if="!permissionDenied" #extra>
       <p class="text-xs text-muted-foreground">
         {{ t('ai.oneEnabledHint') }}
       </p>
@@ -127,7 +146,7 @@ async function setDefault(p: AIProviderOut) {
   <LoadingState v-if="loading && providers.length === 0" />
   <!-- 权限不足：不给「重试」——重试不会授予权限。 -->
   <PermissionDenied
-    v-else-if="errorStatus === 403"
+    v-else-if="permissionDenied"
     :permission="errorPermission"
     :subject="t('ai.subject')"
   />
