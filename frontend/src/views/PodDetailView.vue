@@ -48,6 +48,20 @@ const LOG_TAIL = 500
 const LOG_TAIL_WIDE = 5000
 
 /**
+ * 页面根的最小高度 —— 日志舞台至少要拿到这么多。
+ *
+ * 实测 320×568：顶栏 97 + 病历条 153 + 事实条 36 + 面板 chrome 285 = 571px，
+ * 而 `100dvh - 97px` 只有 471px，于是日志区被 `flex-1 min-h-0` 压到 **0px**：
+ * 一个装着 49777px 内容的滚动区在窄屏上一行都看不到，而页面看起来完全正常
+ * （`docH == vh`，无溢出、无滚动条）。
+ *
+ * 40rem 是「面板 chrome 之外，日志至少要有几行」的预算：320×568 上它让日志
+ * 区从 0 变成约 12 行，页面因此比视口高出一段 —— 那是诚实的，一屏装不下就是
+ * 装不下。
+ */
+const LOG_STAGE_MIN_H = '40rem'
+
+/**
  * 事实条上那个 n/n —— 数的是「没坏的容器」，不是 `c.ready`。
  *
  * `c.ready` 是 K8s 的瞬时快照：容器正在 crash loop 而 ready 还没翻转
@@ -522,12 +536,44 @@ function searchByName() {
     之前这个页面是 2 栏 + 日志框 h-[60vh] min-h-[400px]：6 行日志时底下空 400px，
     5000 行时刚好，而且 AI 分析按钮被挤在日志工具栏右侧像是断开的。
     现在页面自己撑满视口高度，日志区吃掉全部剩余高度，元数据收成一条事实条。
+
+    **`min-height` 是必须的，不是余量。** 实测 320×568：顶栏 97px + 病历条 153px
+    + 事实条 36px = 286px，而 `100dvh - 97px` 只有 471px；面板自己的 chrome
+    （容器芯片行 41 + 工具栏 111 + 状态栏 133）又是 285px —— 286 + 285 = 571
+    > 471，于是日志区被压到 **0px 高**：一个能滚 49777px 内容的面板在窄屏上
+    一行都看不到，而页面看起来「正常」（`docH == vh`，无溢出）。
+
+    360×640 剩 81px、390×844 剩 279px，只有 320×568 塌到 0。根因是
+    `flex-1 min-h-0` 允许它缩到零，而 `min-h-0` 是为了「不让内容撑破容器」——
+    那个前提在 chrome 本身比容器还高时不成立。
+
+    所以给页面根一个 `min-height`：chrome 吃掉它该吃的，日志区至少拿到
+    `LOG_MIN_H`。页面因此会比视口高一点（窄屏多出一段滚动），而那是诚实的：
+    一屏装不下就是装不下，把日志压成 0 才是在撒谎。
   -->
   <div
     v-else-if="pod"
-    class="flex flex-col"
-    :style="{ height: 'calc(100dvh - var(--app-header-h))' }"
+    class="flex flex-col transition-[padding] ease-app dur-base"
+    :class="ai.open ? 'pr-[360px]' : ''"
+    :style="{ height: 'calc(100dvh - var(--app-header-h))', minHeight: LOG_STAGE_MIN_H }"
   >
+    <!--
+      ponytail: AI 停靠时**两行 chrome 一起让出 360px**。
+
+      之前只有工作区（下面那个 `pr-[360px]`）让了，病历条和事实条仍然全出血。
+      实测 1440px：面板 `left=1080`，而页签「日志/事件/详情」的右缘是
+      1210 / 1264 / 1318、收藏/刷新/AI 三枚按钮的右缘是 1360 / 1394 / 1428 ——
+      全部 `covered: true`，`elementFromPoint(1290, 71)` 返回的是面板里的 H2。
+      也就是说面板一开，这一页的页签导航和三个动作按钮就都点不到了。
+
+      修在这里（页面根）而不是只给工作区：`fixed` 的面板盖的是**视口**右缘，
+      任何一行只要伸到那里就被盖。chrome 排在 Tabs 里、工作区之外，单独给
+      工作区加 padding 管不到它们。
+
+      过渡只给 padding —— 不要 transition-all（会连 flex 的布局抖动一起过渡）。
+      三处共用一条 transition：根、两行 chrome 本身不需要（它们跟着根一起缩），
+      只有根动。
+    -->
     <Tabs v-model="tab" class="flex-1 min-h-0 flex flex-col">
     <!--
       病历条：返回 + 名字 + 严重度格子 + 判定 + 页签 + 动作，压成一行。
@@ -629,7 +675,7 @@ function searchByName() {
         <template #icon>
           <Star
             :size="14" :stroke-width="1.75"
-            :class="favorited ? 'fill-current text-warning-foreground' : ''"
+            :class="favorited ? 'fill-current text-warning' : ''"
           />
         </template>
       </Button>
@@ -727,19 +773,12 @@ function searchByName() {
     </div>
 
       <!--
-        工作区：日志舞台占满剩余高度。AI 面板停靠在视口右侧（无遮罩、非模态），
-        它打开时这里让出 360px —— 「看着日志问问题」不该是弹层。
+        ponytail: 工作区：日志舞台占满剩余高度。
 
-        让出宽度要有过渡。实测：开合时日志舞台 968px ↔ 608px 硬切，而祖先链上
-        零 transition；同一个 Sheet 在别的页面是 animate-in 滑进来的。同一块
-        面板两种出场方式，而硬切的这一页恰恰是它最常用的地方。
-
-        过渡只给 padding —— 不要 transition-all（会连 flex 的布局抖动一起过渡）。
+        让出宽度的 padding 现在在**页面根**上（两行 chrome 也要让），这里不再
+        重复加 —— 重复加会变成 720px。
       -->
-      <div
-        class="flex-1 min-h-0 flex transition-[padding] ease-app dur-base"
-        :class="ai.open ? 'pr-[360px]' : ''"
-      >
+      <div class="flex-1 min-h-0 flex">
         <div class="flex-1 min-w-0 min-h-0 flex flex-col">
           <TabsContent value="logs" class="flex-1 min-h-0 flex flex-col">
             <!-- 视觉上不给它位置（那一行原来吃掉 40px），读屏的大纲仍然要有。 -->
