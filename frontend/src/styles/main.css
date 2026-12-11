@@ -81,12 +81,23 @@
 
     /* === Borders === */
     --border: 240 6% 90%;                  /* #E4E4E7 */
-    /* ponytail: --input 之前是纯白 (0 0% 100%)，而 border-input 用在 6 个
-       控件上，对 --background (0 0% 98%) 的对比度只有 1.03:1 —— 等于没有边框，
-       顶栏的集群/namespace 选择器看起来像两段文字而不是控件。
-       本项目里 --input 只承担「输入控件描边色」，没有 bg-input 用法，
-       所以直接把值改成与 --border 同源。 */
-    --input: 240 6% 90%;
+    /* ponytail: --input 是**控件的边界**，必须过 WCAG 1.4.11 的 3:1。
+       它之前是纯白 (0 0% 100%)，对 --background 只有 1.03:1 —— 等于没有边框，
+       顶栏的集群/namespace 选择器看起来像两段文字而不是控件。改到与 --border
+       同源后好了一点，但仍然不够：实测 --input 对三个表面是
+       1.22 / 1.27 / 1.15（background / card / muted），而输入框和 outline
+       按钮的**填充色与底色完全相同**（bg-background 落在 background 上是
+       1.00:1）—— 也就是说这条 1px 边框是它们唯一的视觉边界。
+
+       1.4.11 只对「识别控件所必需」的图形对象要求 3:1，而 `--border`（分隔线、
+       卡片边）不在其列 —— 它只是把内容分开，不是「这是一个可以点的东西」的
+       唯一线索。所以只抬 --input，不动 --border：60 处 border-border 里很多是
+       表格分隔线，抬到 3:1 会让整个界面变成一张网格。
+
+       240 4% 56% (#8A8A93)：对 background 3.28 / card 3.42 / muted 3.11 ——
+       刚好过线而不过头（最浅的那个达标值是 56%，再浅就掉到 3 以下）。
+       输入框变深了一档，但那是它本来就该有的对比度。 */
+    --input: 240 4% 56%;                   /* #8A8A93 — 3.11:1 on muted */
     --ring: 240 6% 10%;                    /* #18181B */
 
     /* === Primary / Accent (反色填充) === */
@@ -98,9 +109,17 @@
     --secondary-foreground: 240 6% 10%;
 
     /* === Status (克制使用) === */
-    /* ponytail: --destructive 与 --error 同色 (Audit §1.1)，合并为 --error */
-    --destructive: 0 72% 51%;              /* alias to --error */
-    --destructive-foreground: 0 0% 100%;
+    /* ponytail: --destructive 与 --error 同色 (Audit §1.1)，合并为 --error。
+       注释一直这么写，而实现存的是**四个不同的红**：
+         亮色  --destructive 0 72% 51% = #DC2828   --error 0 72% 48% = #D32222
+         暗色  --destructive 0 72% 60% = #E25050   --error 0 82% 66% = #EF6161
+       消费者只有三处 destructive 按钮（LogViewer 清空 / 设置退出 / AI 删供应商），
+       对比度都没问题（4.80 / 4.64:1）—— 问题在于这个仓库把「文档说一件、实现
+       做另一件」当缺陷在别处专门修过（Card.vue 的阴影、strokeWidth.spec.ts），
+       而这条漏了。现在它是真的别名：存裸三元组引用（不是 hsl(var(--error))，
+       那个形状会让 tailwind 的 `hsl(var(--destructive))` 变成 hsl(hsl(...))）。 */
+    --destructive: var(--error);
+    --destructive-foreground: var(--error-foreground);
 
     /* 同 warning/error：29% 亮度让 success 在 --muted (#F4F4F5) 上也过 AA
        （30% 时只有 4.39:1）。白底与 success-bg 上更宽裕。 */
@@ -131,6 +150,34 @@
     --info-foreground: 0 0% 100%;
     --info-bg: 214 100% 97%;               /* #EFF6FF */
     --info-border: 214 95% 93%;            /* #DBEAFE */
+
+    /* === ANSI 前景色（pod 日志里自带的颜色）===
+       utils/ansiToHtml.ts 把 ANSI SGR 映射成 `text-ansi-*`，值在这里。
+
+       **这 8 个值以前写死在 ansiToHtml.ts 里，是按亮色卡片背景标定的 Tailwind
+       色阶**，而暗色主题是后来加的（见 .dark 的注释）—— 暗色日志舞台上 8 个
+       里 7 个不过 AA，默认白（码 37）只有 1.02:1，等于隐形。真实集群里
+       fab-agent-openmes 的 composer 进度点用了 621 次码 90（2.56:1）。改成
+       变量后两个主题各标一次。
+
+       标定方式：色相 / 饱和度固定，亮度取**能过 4.5:1 的最浅值**（亮色）或
+       **最深值**（暗色）—— 取最靠近阈值的那一端，颜色才最接近原意而不是
+       一律偏白或偏黑。三个表面（background #FAFAFA / card #FFFFFF /
+       muted #F4F4F5）都要过，实测最差的是 muted。
+
+       black / white 不是色相，是终端默认前景的两端，所以它们直接用
+       --muted-foreground / --foreground（亮色下 white 比 black 暗，那是终端
+       在浅色主题下的正常翻转）。
+
+       ANSI 背景色整体不渲染 —— 理由在 ansiToHtml.ts 的 FG 表上方。 */
+    --ansi-black: var(--muted-foreground);     /* 30/90 — 终端的「黑」= 默认前景的暗端 */
+    --ansi-red: 0 72% 49%;                     /* #D72323 — 4.60:1 on muted */
+    --ansi-green: 142 58% 31%;                 /* #217D43 — 4.68:1 */
+    --ansi-yellow: 38 90% 31%;                 /* #966208 — 4.72:1 */
+    --ansi-blue: 217 91% 50%;                  /* #0B64F4 — 4.61:1 */
+    --ansi-magenta: 300 55% 46%;               /* #B635B6 — 4.58:1 */
+    --ansi-cyan: 190 70% 32%;                  /* #18788B — 4.66:1 */
+    --ansi-white: var(--foreground);           /* 37/97 — 终端的「白」= 默认前景的亮端 */
 
     /* === Sidebar === */
     --sidebar-background: 0 0% 100%;       /* #FFFFFF */
@@ -226,33 +273,70 @@
    * 在 #131316 上不够，提到 55% 亮度后重新过 4.5:1。
    */
   .dark {
-    /* 分诊板世界的暗色取值：墨底 #0B0E13、板面 #151A22 —— 比原来的中性灰
-       多一层冷蓝，表面的层级差因此读得出来（原来底与卡只差 3% 亮度）。 */
-    --background: 216 27% 6%;
-    --foreground: 210 20% 96%;
+    /* 分诊板世界的暗色取值：墨底 #0B0E13、板面 #151A23 —— 比原来的中性灰
+       多一层冷蓝，表面的层级差因此读得出来（原来底与卡只差 3% 亮度）。
 
-    --card: 216 24% 11%;
-    --card-foreground: 210 20% 96%;
-    --popover: 216 24% 11%;
-    --popover-foreground: 210 20% 96%;
+       ponytail: 这六个值对齐 DESIGN.md 的色板表。
 
-    --muted: 216 22% 15%;
-    --muted-foreground: 216 14% 68%;
+       实测漂移：实现渲染出 #151B23 / #1E252F / #F3F5F7 / #A2ABB9 / #2B3340 /
+       #0F161F，而 DESIGN.md 的 cockpit-* 写的是 #151A22 / #222831 / #EEF1F5 /
+       #A6ADB9 / #2B323D / #10151E —— 六个 token 全部不一致。亮色那套十一个
+       全对，只有暗色漂了。
 
-    --border: 216 20% 21%;
-    --input: 216 20% 21%;
-    --ring: 210 20% 96%;
+       文档结尾自己写了处理顺序：「实现漂移时，先改实现，再回来更新这份
+       文件 —— 不要反过来用文档去覆盖已经验证过的实现」。所以改这里。
+
+       整数 HSL 无法精确命中其中四个 HEX（穷举 205–225 × 5–40 × 5–100），所以
+       取最接近的整数解：色差 ≤2/255，而对墨底的对比度与原目标完全一致
+       （card 1.11 vs 1.11、muted 1.30 vs 1.30、foreground 17.07 vs 17.06、
+       muted-foreground 8.56 vs 8.56、border 1.49 vs 1.50、sidebar 1.06 vs 1.06）。
+       观感一个像素都看不出来。
+
+       **DESIGN.md 的色板表记的是这里渲染出的值**（#151A23 / #222830 /
+       #EEF1F6 / #2B323B），不是当初那个凑不出来的目标 —— 文档与实现说同一件
+       事，靠的是文档跟着实现写，而不是反过来。 */
+    --background: 216 27% 6%;               /* #0B0E13 · cockpit-dark */
+    --foreground: 216 30% 95%;              /* #EEF1F6 · cockpit-ink（目标 #EEF1F5，色差 1） */
+
+    --card: 217 24% 11%;                    /* #151A23 · cockpit-card */
+    --card-foreground: 216 30% 95%;        /* 同 --foreground */
+    --popover: 217 24% 11%;
+    --popover-foreground: 216 30% 95%;
+
+    --muted: 212 17% 16%;                   /* #222830 · cockpit-muted */
+    --muted-foreground: 218 12% 69%;        /* #A6ADB9 · cockpit-ink-dim（精确） */
+
+    --border: 212 15% 20%;                  /* #2B323B · cockpit-line（目标 #2B323D，色差 2） */
+    /* 控件边界过 1.4.11 的 3:1 —— 与亮色同一条理由（见 :root 的 --input）。
+       212 15% 20% 对四个表面是 1.49 / 1.35 / 1.15 / 1.41，而输入框和 outline
+       按钮的填充与底色相同 —— 边框是它们唯一的视觉边界。
+       216 14% 46% (#657286)：对 background 3.96 / card 3.58 / muted 3.04 /
+       sidebar 3.75 —— 刚好过线（最深的那个达标值）。 */
+    --input: 216 14% 46%;                   /* #657286 — 3.04:1 on muted */
+    --ring: 216 30% 95%;
 
     /* 亮色下 primary 是「近黑的反白填充」，暗色下反过来：主色是亮的。 */
     --primary: 0 0% 96%;
     --primary-foreground: 240 6% 10%;
-    --accent: 240 4% 20%;
+    /* ponytail: 这两个原来还是中性 zinc（240 4%），而暗色主题的其余表面
+       （--muted 212 17% / --card 217 24% / --border 212 15% / --sidebar-*）
+       已经是 216 冷色家族 —— 同一屏里两套灰。front-matter 把「216 色相，比
+       中性灰多一层冷蓝」写成整套系统的决定，这两个 token 没跟上。
+
+       --accent 是 outline 按钮 / 芯片 / 导航项的 hover 底，所以悬停时能看出来
+       那一块偏紫灰而不是偏蓝。改成同家族后亮度不变（20% / 18%）：文字对比度
+       反而略升（11.44 → 11.59 / 12.28 → 12.41），与底色的层级差基本不变
+       （对 card 1.35 → 1.33）。
+
+       --accent-foreground / --secondary-foreground 保持 0 0% 96%（中性近白）：
+       前景色不需要跟表面同家族，而近白在两种灰上都过 AA。 */
+    --accent: 216 20% 20%;                  /* #29313D · 同 cockpit 家族 */
     --accent-foreground: 0 0% 96%;
-    --secondary: 240 4% 18%;
+    --secondary: 216 20% 18%;               /* #252C37 · 同 cockpit 家族 */
     --secondary-foreground: 0 0% 96%;
 
-    --destructive: 0 72% 60%;
-    --destructive-foreground: 240 6% 10%;
+    --destructive: var(--error);
+    --destructive-foreground: var(--error-foreground);
 
     --success: 142 58% 55%;
     --success-foreground: 240 6% 10%;
@@ -275,10 +359,28 @@
     --info-bg: 217 40% 14%;
     --info-border: 217 40% 32%;
 
+    /* === ANSI 前景色（暗色）===
+       标定方式同亮色（见 :root 的同名段）：色相 / 饱和度不变，亮度取能过
+       4.5:1 的**最深**值 —— 暗色下往亮的方向走才不会发灰。三个表面
+       （background #0B0E13 / card #151A23 / muted #222830）都要过，最差的是
+       muted。
+
+       换成这套值之前，暗色日志舞台上的实测是：默认白 1.02:1（隐形）、蓝
+       1.70:1、洋红 2.35:1、青 2.77:1、绿 2.96:1、黄 3.02:1、红 3.07:1、
+       黑 1.96:1 —— 8 个里 7 个不过。 */
+    --ansi-black: var(--muted-foreground);     /* 30/90 — #A6ADB9 · 6.58:1 */
+    --ansi-red: 0 72% 65%;                     /* #E66565 · 4.54:1 on muted */
+    --ansi-green: 142 58% 41%;                 /* #2CA558 · 4.69:1 */
+    --ansi-yellow: 38 90% 41%;                 /* #C7820A · 4.69:1 */
+    --ansi-blue: 217 91% 63%;                  /* #4B8DF7 · 4.56:1 */
+    --ansi-magenta: 300 55% 61%;               /* #D265D2 · 4.62:1 */
+    --ansi-cyan: 190 70% 42%;                  /* #209DB6 · 4.64:1 */
+    --ansi-white: var(--foreground);           /* 37/97 — #EEF1F6 · 13.12:1 */
+
     /* 外壳那条轨是这套世界里的「承诺色」：比墨底明显更蓝的一层，而不是
        又一块灰。导航在这里，产品的工作面在墨底上，两者一眼分得开。 */
-    --sidebar-background: 215 34% 9%;
-    --sidebar-foreground: 210 20% 96%;
+    --sidebar-background: 216 32% 9%;        /* #10151E · cockpit-rail（精确） */
+    --sidebar-foreground: 216 30% 95%;      /* 同 --foreground */
     --sidebar-border: 216 22% 18%;
     --sidebar-accent: 215 30% 16%;
     --sidebar-ring: 210 20% 96%;
@@ -418,17 +520,19 @@
   /*
    * 提高对比度（prefers-contrast: more）。
    *
-   * 这个界面里大量控件的唯一边界是 1px 的 --border（outline 按钮、输入框、
-   * 下拉、日志工具栏的分段控件），而 --border 在亮色是 #E4E4E7（对 #FAFAFA
-   * 只有 1.3:1）、暗色是 #2B323D（对 #0B0E13 只有 1.6:1）。低视力的读者把系统
-   * 对比度调高时，这些边会直接消失在背景里 —— 控件读成一片文字。
+   * 这个界面里大量控件的唯一边界是 1px 的 --input（outline 按钮、输入框、
+   * 下拉、日志工具栏的分段控件），而它们**默认**已经过了 1.4.11 的 3:1
+   * （亮色 3.11:1 / 暗色 3.04:1，见 :root 的 --input）。低视力的读者把系统
+   * 对比度调高时，这只是及格线，不是他要的对比度。
    *
    * forced-colors 已经处理了「系统接管颜色」的那一档；这一档是「用户明确要求
    * 更高对比度，但系统没接管」，所以只在 token 层抬边框和次要文字，不碰
    * 组件。
    *
    * 抬到 --muted-foreground（亮色 #52525B / 暗色 #A6ADB9）：两个主题下都远
-   * 高于 3:1（WCAG 1.4.11 非文字对比度），而 --foreground 会让整屏都是描边。
+   * 高于 3:1，而 --foreground 会让整屏都是描边。--border（分隔线）跟着抬是
+   * 因为读者明确要求了 —— 默认状态下它不抬，那 60 处 border-border 多数是
+   * 表格分隔线，抬到 3:1 会把界面变成一张网格。
    */
   @media (prefers-contrast: more) {
     :root {
@@ -764,15 +868,27 @@
  * `isMobile` 只看宽度 —— 平板走的正是这条路径（和 `.rail` 那个门禁同一个
  * 理由）。
  *
- * **两个变体。** `.touch-target` 四边都扩；`.touch-target-y` 只上下扩。
- * 后者给**左右紧挨着别的控件**的场合：日志工具栏右侧那三枚 28px 的图标按钮
- * （暂停 / 跟随 / ⋯）间距是 0（四边都扩会让相邻两枚的命中区重叠 20px，z 序
- * 上面那枚会吃掉下面那枚的一半），而它们左右没有空隙可扩 —— 上下扩 8px 就
- * 够到 44px 高，且左右一个像素都不动。
+ * **三个变体。** `.touch-target` 四边都扩；`.touch-target-y` 只上下扩；
+ * `.touch-target-x` 上下 + 左右各扩到 44。
+ *
+ * `.touch-target-y` 给**左右紧挨着别的控件、间距为 0** 的场合：日志工具栏右侧
+ * 那两枚 28px 的图标按钮（暂停 / 跟随）共享一条中缝，四边都扩会让相邻两枚的
+ * 命中区重叠 20px，z 序上面那枚会吃掉下面那枚的一半。
+ *
+ * **`.touch-target-x` 是实测补上的。** 注释原来写「那三枚（暂停 / 跟随 / ⋯）
+ * 间距是 0」，但实测 320 / 390px 下五个控件的命中区**宽度**不够 44：
+ * 「正则」27×44、「区分大小写」26×44、「暂停 (P)」31×44、「关闭自动跟随」
+ * 30×44、「更多」30×44。高度够了（44），宽度差 13–18px —— 而 WCAG 2.5.8 和
+ * Apple HIG 的 44pt 都是**双向**的，「上下够了」不是一个可访问的命中区。
+ *
+ * 「正则」/「大小写」之间、「更多」/「帮助」之间本来就空着几像素，而工具栏
+ * 右侧那组的 `gap-2`（8px）也够左右各扩 8px —— 重叠的部分谁的 z 序在上面
+ * 谁赢，而重叠只是把「点偏了」变成「点中了」，那正是外扩的目的。
  */
 @media (pointer: coarse) {
   .touch-target,
-  .touch-target-y {
+  .touch-target-y,
+  .touch-target-x {
     position: relative;
   }
   /*
@@ -800,5 +916,14 @@
     content: '';
     position: absolute;
     inset: -8px 0;
+  }
+  /*
+   * 上下 8px + 左右各 8px。给**左右有空隙**的 26–31px 宽控件：34+16=50 宽，
+   * 28+16=44 高，两个方向都过 44。视觉一个像素不动。
+   */
+  .touch-target-x::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
   }
 }

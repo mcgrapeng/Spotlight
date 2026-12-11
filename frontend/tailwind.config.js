@@ -77,23 +77,58 @@ export default {
           accent: 'hsl(var(--sidebar-accent))',
           ring: 'hsl(var(--sidebar-ring))',
         },
+        // ANSI 前景色 —— pod 日志里自带的颜色，值在 main.css 的 --ansi-*。
+        // utils/ansiToHtml.ts 只产出 `text-ansi-*` 这八个类名。
+        //
+        // 全部包在 hsl() 里：`--ansi-black` / `--ansi-white` 存的是
+        // `var(--muted-foreground)` / `var(--foreground)`，而那两个是**裸三元组**
+        // （`240 5% 32%`），所以 `hsl(var(--ansi-black))` 展开成
+        // `hsl(240 5% 32%)` —— 合法。反过来，如果哪天有人把某个 --ansi-*
+        // 写成 `hsl(var(--warning))`（完整颜色值，像 --lamp-ink 那样），
+        // 这里的 hsl() 就会变成 `hsl(hsl(...))` 而失效。改值时保持裸三元组。
+        ansi: {
+          black: 'hsl(var(--ansi-black))',
+          red: 'hsl(var(--ansi-red))',
+          green: 'hsl(var(--ansi-green))',
+          yellow: 'hsl(var(--ansi-yellow))',
+          blue: 'hsl(var(--ansi-blue))',
+          magenta: 'hsl(var(--ansi-magenta))',
+          cyan: 'hsl(var(--ansi-cyan))',
+          white: 'hsl(var(--ansi-white))',
+        },
       },
       borderRadius: {
-        // ponytail: 圆角收成三档。
+        // ponytail: 圆角收成三档，一个尺寸一个名字。
         //   sm   6px  微元素（徽章 / kbd / chip）
-        //   md   8px  控件（按钮 / 输入 / 下拉 / tab）—— DEFAULT 是别名
+        //   md   8px  控件（按钮 / 输入 / 下拉 / tab）
         //   card 12px 承载面（卡片 / 面板 / 浮层）
-        // 之前是四个名字三个值：rounded 和 rounded-md 同为 8px，rounded-lg
-        // 是 10px，rounded-card 是 12px。代码里 26 处写 rounded、36 处写
-        // rounded-md —— 写的人以为这两个值不同。现在只留 rounded-md 一个
-        // 名字代表 8px。
-        DEFAULT: 'var(--radius)',
+        //
+        // 之前 `rounded` / `md` 同为 8px、`lg` / `xl` / `2xl` / `card` 同为
+        // 12px —— 六个名字、三个值。实测源码里 57 处 rounded-md、37 处
+        // rounded-sm、17 处裸 rounded、8 处 rounded-card、5 处 rounded-lg：
+        // 写的人以为每个名字不一样，而每个读到它的人都要查一次配置才知道
+        // 多大。fontSize 那段已经为 `2xs` 写过同一件事（「一个尺寸两个名字，
+        // 代价是每个读到 text-2xs 的人都要查一次配置」）—— borderRadius 当时
+        // 只描述了历史，没收口。
+        //
+        // 删掉三个 12px 别名和 DEFAULT 这个 8px 别名。`rounded-full`（药丸 /
+        // 圆点）不在这个体系里，它是 Tailwind 自带的。
         sm: 'calc(var(--radius) - 2px)',
         md: 'var(--radius)',
-        lg: 'var(--radius-card)',
-        xl: 'var(--radius-card)',
-        '2xl': 'var(--radius-card)',
         card: 'var(--radius-card)',
+      },
+      minHeight: {
+        // ponytail: Tailwind 3.4 的 minHeight 里**没有** dvh（它只在 height /
+        // maxHeight / inset 里），而 `min-h-screen` 是 100vh —— iOS Safari 上
+        // 那是「地址栏收起时」的高度，页面会比可视区域高出一截。
+        //
+        // main.css 早就把 body 换成了 `min-height: 100dvh`（注释写明了理由），
+        // Pod 列表 / Pod 详情 / AI 面板算高度时也都在用 dvh，但外壳、登录页
+        // 和 App.vue 的 fatal 屏这三处漏了，还是 min-h-screen。
+        //
+        // 所以这里把 dvh 补进 minHeight，让 `min-h-dvh` 存在；`min-h-screen`
+        // 不动（Tailwind 自带的，全项目零引用后自然消失）。
+        dvh: '100dvh',
       },
       fontFamily: {
         sans: ['Geist', '-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', 'sans-serif'],

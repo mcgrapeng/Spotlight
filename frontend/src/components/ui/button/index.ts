@@ -36,7 +36,9 @@ export const buttonVariants = cva(
       // 全站没有一处调用。最小的 24px 太靠近触摸下限，最常用的密集控件
       // 又已经在 28px 上调校过，所以档位定在 28 / 36 / 40。
       size: {
-        "xs": "h-7 rounded px-2",
+        // `rounded` 就是 `rounded-md`（8px），但那个名字已经删掉了（见
+        // tailwind.config.js 的 borderRadius）。写同一个值，写同一个名字。
+        "xs": "h-7 rounded-md px-2",
         "sm": "h-9 rounded-md px-3",
         "default": "h-10 rounded-md px-4 py-2",
         "icon": "h-10 w-10",
