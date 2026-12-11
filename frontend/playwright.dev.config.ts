@@ -13,8 +13,10 @@ export default defineConfig({
   testDir: './e2e',
   // logs.spec.ts needs a live cluster; auth-live.spec.ts needs live
   // credentials (it skips without them). functional-live.spec.ts walks
-  // every feature against the real cluster. All target the running dev stack.
-  testMatch: ['logs.spec.ts', 'auth-live.spec.ts', 'functional-live.spec.ts'],
+  // every feature against the real cluster; verdict-live.spec.ts checks the
+  // verdict-continuity work against the same real cluster. All target the
+  // running dev stack.
+  testMatch: ['logs.spec.ts', 'auth-live.spec.ts', 'functional-live.spec.ts', 'verdict-live.spec.ts'],
   timeout: 30_000,
   expect: { timeout: 5_000 },
   retries: 0,

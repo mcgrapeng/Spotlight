@@ -13,24 +13,20 @@ import { test, expect } from '@playwright/test'
  *   npx playwright test --config=playwright.dev.config.ts e2e/functional-live.spec.ts
  */
 
-/** 容器判定 —— 与 frontend/src/lib/container.ts 同一套规则（判定优先于 phase）。 */
-function containerTone(c: { ready?: boolean; state?: string; reason?: string | null }): string {
-  const reason = (c.reason || '').toLowerCase()
-  if (c.state === 'waiting' && reason === 'crashloopbackoff') return 'error'
-  if (c.state === 'terminated' && (reason === 'error' || reason === 'oomkilled')) return 'error'
-  if (['imagepullbackoff', 'errimagepull', 'createcontainerconfigerror', 'createcontainererror'].includes(reason)) return 'error'
-  if (c.ready) return 'success'
-  if (c.state === 'running') return 'warning'
-  return 'neutral'
-}
-function podTone(p: { containers?: any[] }): string {
-  let worst: string | undefined
-  for (const c of p.containers || []) {
-    const t = containerTone(c)
-    if (t === 'error') return 'error'
-    if (t === 'warning') worst = 'warning'
-  }
-  return worst ?? 'ok'
+/**
+ * 判定真值 —— **直接导入产品自己的判定函数**，不在测试里抄一份。
+ *
+ * 原来这里自带一份 containerTone / podTone 的副本（「与 lib/container.ts
+ * 同一套规则」）。副本就是会漂：产品把重启轴折进判定之后，这份副本还在只
+ * 看容器，于是测试说 warning 桶是 0 个，而界面（正确地）给 3 个 —— 测试
+ * 反而在保护旧行为。真值必须和界面读同一个函数，否则它测的不是产品。
+ *
+ * podVerdictTone 返回 undefined 表示「没话可说」，这里归到 'ok'。
+ */
+import { podVerdictTone } from '../src/lib/podVerdict'
+
+function podTone(p: { containers?: any[]; restart_count?: number; restarts?: number; phase?: string }): string {
+  return podVerdictTone(p) ?? 'ok'
 }
 
 test.describe('全功能走查（真实集群）', () => {
@@ -190,14 +186,20 @@ test.describe('全功能走查（真实集群）', () => {
     const go = page.getByText('去看看').first()
     await expect(go).toBeVisible()
     await go.click()
-    await expect(page).toHaveURL(/\/pods\?sort=/)
+    // 「去看看」现在把「只看待处理」和「按重启倒序」一起带上 —— 读者落地
+    // 看到的就是那 N 个，而不是 287 个里排好序的第一页。
+    await expect(page).toHaveURL(/\/pods\?attention=1&sort=restarts&dir=desc/)
   })
 
   test('行动卡链接带着筛选上下文', async ({ page }) => {
     await page.goto('/dashboard')
-    const link = page.locator('main a[href*="/pods"], a[href*="/pods?"]').first()
+    // 只看**带 query 的**行动行链接。`a[href*="/pods"]` 太宽：RestartList
+    // 里每个 Pod 名也是 /pods/<ns>/<name> 链接，.first() 取决于渲染顺序，
+    // 拿到详情链接时这条断言就在测错东西。
+    const link = page.locator('main a[href*="/pods?"]').first()
+    await expect(link).toBeVisible()
     const href = await link.getAttribute('href')
-    expect(href).toMatch(/status=|sort=/)
+    expect(href).toMatch(/status=|attention=|sort=/)
   })
 
   test('最近活动与频繁重启榜都有内容', async ({ page }) => {
@@ -414,7 +416,12 @@ test.describe('全功能走查（真实集群）', () => {
     const nodes = await (await request.get('/api/v1/nodes')).json() as any
     await page.goto('/nodes')
     await expect(page.locator('body')).toContainText(nodes[0].name)
-    await expect(page.locator('body')).toContainText(`/ ${nodes[0].allocatable_pods} 上限`)
+    // 上限仍然取自集群真值 allocatable.pods（不是写死的 110）。判定行排版
+    // 里它写作「80 / 110」，不再是卡片上的那句「/ 110 上限」。
+    const body = await page.locator('body').innerText()
+    expect(body).toContain(`/ ${nodes[0].allocatable_pods}`)
+    // 集群里没写死任何上限值 —— 110 和 150 都可能出现，看的是真值。
+    expect(body).not.toContain('/ 250 上限')
   })
 
   test('事件列表有计数', async ({ page }) => {
