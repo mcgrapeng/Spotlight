@@ -238,6 +238,10 @@ export default {
       what: 'The liveness probe failed: kubelet considers the container unhealthy and will restart it.',
       next: 'Look for a hung or deadlocked app; a probe timeout that is too short also kills slow-starting services.',
     },
+    startupProbeFailed: {
+      what: 'The startup probe failed: the container is still starting, so kubelet has not begun liveness or readiness checks yet.',
+      next: 'First check that the probed address and port work inside the container; when the app starts slower than the probe tolerates, raise failureThreshold or periodSeconds rather than looking at the liveness probe.',
+    },
     imagePullSecret: {
       what: 'An image pull secret could not be retrieved, so pulling the image will likely fail next.',
       next: 'Check the secret name and namespace, and that it exists with registry credentials in it.',

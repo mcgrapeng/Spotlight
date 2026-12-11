@@ -16,6 +16,7 @@ const PATTERNS: { re: RegExp; key: string }[] = [
   // 句式按「这句话长什么样」匹配，不是按 reason —— 要解释的就是正文。
   { re: /^Readiness probe failed/i, key: 'readinessProbeFailed' },
   { re: /^Liveness probe failed/i, key: 'livenessProbeFailed' },
+  { re: /^Startup probe failed/i, key: 'startupProbeFailed' },
   { re: /Unable to retrieve some image pull secrets/i, key: 'imagePullSecret' },
   { re: /^Back-off restarting failed container/i, key: 'backoffRestart' },
   { re: /was OOMKilled|memory limit exceeded/i, key: 'oomKilled' },

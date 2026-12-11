@@ -33,6 +33,17 @@ describe('event message explanations', () => {
     expect(eventExplanationKey('The node was low on resource: memory.')).toBe('evicted')
   })
 
+  it('explains the startup probe sentence a real cluster emits', () => {
+    // 2026-12-11 真实集群（xiaoman/workbench）的原文。reason 是 Unhealthy，
+    // 而 Unhealthy 的名词解释说的是「存活或就绪探针」—— 第三种探针的句子没有
+    // 入口，读者只看到一行英文。
+    expect(
+      eventExplanationKey(
+        'Startup probe failed: Get "http://10.0.2.59:3000/healthz": dial tcp 10.0.2.59:3000: connect: connection refused',
+      ),
+    ).toBe('startupProbeFailed')
+  })
+
   it('does not explain a sentence it does not know', () => {
     // 猜一个解释比不解释更糟：读者会以为它说的是真的。
     expect(eventExplanationKey('Started container web')).toBeNull()

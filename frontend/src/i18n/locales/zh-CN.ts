@@ -257,6 +257,10 @@ export default {
       what: '存活探针没过：kubelet 认为容器已经不健康，会把它重启。',
       next: '看应用是不是卡死或假死；探针超时设得太短也会误杀慢启动的服务。',
     },
+    startupProbeFailed: {
+      what: '启动探针没过：容器还在起步阶段，kubelet 还没开始给它做存活和就绪检查。',
+      next: '先确认探针检查的地址和端口在容器里通不通；应用启动得比探针的容忍时间还慢时，要调大 failureThreshold 或 periodSeconds，而不是去查存活探针。',
+    },
     imagePullSecret: {
       what: '镜像拉取凭据（imagePullSecret）读不到，接下来拉镜像很可能失败。',
       next: '检查 secret 的名字和命名空间，确认它存在且装着仓库凭据。',
