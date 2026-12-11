@@ -377,7 +377,8 @@ shadcn-vue · Pinia · axios。测试：pytest · Vitest · Playwright · axe-co
 - [x] **v2.3** —— 事件折叠
 - [x] **v2.4** —— 带引用的 AI 答案 · 停靠面板不怕点击日志 · 字号跟随读者的系统设置 · 返回时保留筛选
 - [ ] **v2.5** —— Helm chart · 单二进制模式 · SQLite → Postgres
-- [ ] **v3.0** —— 插件 SDK · 带鉴权的只读分享链接
+- [x] **v3.0** —— 插件 SDK（bearer / session / Teleport `tsh` / exec 凭据 / SSH 隧道）
+- [ ] 带鉴权的只读分享链接
 
 如果你有在意的能力，开个 issue —— 路线图是跟着真实使用走的。
 

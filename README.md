@@ -423,7 +423,8 @@ CSS · shadcn-vue · Pinia · axios. Tests: pytest · Vitest · Playwright · ax
 - [x] **v2.3** — events that fold
 - [x] **v2.4** — cited AI answers · a docked panel that survives a click · text that follows the reader's font size · a way back that keeps your filters
 - [ ] **v2.5** — Helm chart · single-binary mode · SQLite → Postgres
-- [ ] **v3.0** — plugin SDK · authenticated read-only share links
+- [x] **v3.0** — plugin SDK (bearer / session / Teleport `tsh` / exec-credential / SSH tunnel)
+- [ ] authenticated read-only share links
 
 Open an issue if something matters to you — the roadmap follows what people
 actually use.
