@@ -678,8 +678,17 @@ function searchByName() {
         `toggleFavorite` 开头的 `favBusy` 守卫负责。按下去有反应，按不了时
         界面会自己说（失败回滚 + toast）。
       -->
+      <!--
+        这三枚和页签同一个理由，但原来用的是 `touch-target`（四边）：实测
+        30×28px、间距 `gap-1`（4px），四边都扩到 44px 时相邻两枚的命中区
+        **重叠 10px** —— 点偏「收藏」命中的是「刷新」。
+
+        改成 `touch-target-y`：上下扩到 44px，左右保持 30px。三枚的圆心距
+        34px > 24px，WCAG 2.5.8 的间距豁免成立；而 30px 宽本身就是 2.5.8 的
+        下限之上。
+      -->
       <Button
-        variant="ghost" size="xs" class="touch-target" @click="toggleFavorite"
+        variant="ghost" size="xs" class="touch-target-y" @click="toggleFavorite"
         :aria-label="favorited ? t('pod.unfavorite') : t('pod.favorite')"
       >
         <template #icon>
@@ -689,13 +698,13 @@ function searchByName() {
           />
         </template>
       </Button>
-      <Button variant="ghost" size="xs" class="touch-target" @click="load" :loading="loading" :aria-label="t('pod.refresh')">
+      <Button variant="ghost" size="xs" class="touch-target-y" @click="load" :loading="loading" :aria-label="t('pod.refresh')">
         <template #icon>
           <RefreshCw :size="14" :stroke-width="1.75" />
         </template>
       </Button>
       <Button
-        variant="ghost" size="xs" class="touch-target"
+        variant="ghost" size="xs" class="touch-target-y"
         :aria-pressed="ai.open"
         :aria-label="selectedLogsForAI.length
           ? t('pod.aiAnalyzeSelected', { count: selectedLogsForAI.length })

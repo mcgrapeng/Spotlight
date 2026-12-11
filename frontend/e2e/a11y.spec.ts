@@ -235,47 +235,129 @@ for (const p of pages) {
         expect(Math.round(r!.height)).toBeGreaterThanOrEqual(24)
       }
 
-      // ── 触屏档：`.touch-target` 的**命中区**必须 ≥44×44 ─────────────────
+      // ── 触屏档：命中区必须 ≥44×44，且**相邻控件的命中区不得重叠** ───────
       //
       // 24px 是 WCAG 2.5.8 的下限；Apple HIG / Material 的触屏建议是 44pt /
       // 48dp，而这个产品到处是密集的小控件（工具栏芯片 24px、密度切换 28px、
       // 图标按钮 28px）。
       //
-      // 命中区靠一个 `::after` 伪元素向外扩（`inset: -10px`），视觉一个像素
-      // 不动 —— 所以 `getBoundingClientRect()` 量到的是**视觉**盒子，不是命中
-      // 盒子。这里量的是 `::after` 的盒子：读它的 computed `inset` 加上父盒子
-      // 的尺寸，就是真实命中区。
+      // 命中区靠一个 `::after` 伪元素向外扩，视觉一个像素不动 —— 所以
+      // `getBoundingClientRect()` 量到的是**视觉**盒子，不是命中盒子。这里量
+      // 的是 `::after` 的盒子：读它的 computed inset 加上宿主的 padding box。
       //
-      // 只在触屏视口下量：`.touch-target` 包在 `@media (pointer: coarse)` 里，
-      // 桌面上那些伪元素根本不存在。
+      // **三个变体都要量。** 这条门禁以前只扫 `.touch-target`，而 `.touch-target-y`
+      // / `.touch-target-x` 下的控件一个都不进闸门 —— 密度切换（-x）和图标
+      // 按钮（-y）退化回 24px 时门禁全绿。
+      //
+      // **重叠比尺寸更危险。** 尺寸不足只是「点不准」，重叠是「点 A 命中 B」
+      // —— 而且没有反馈告诉读者他点错了什么。实测：命中区曾经重叠 16px（密度
+      // 切换的三档 28px、间距 0），点「收藏」右侧 4px 命中的是「刷新」。所以
+      // 这条门禁同时量两件事。
+      //
+      // 只在触屏视口下量：三个类都包在 `@media (pointer: coarse)` 里，桌面上
+      // 那些伪元素根本不存在。
       if (vp.hasTouch) {
-        const smallTouch = await page.evaluate(() => {
-          const out: string[] = []
-          for (const el of document.querySelectorAll<HTMLElement>('.touch-target')) {
+        const { small, overlaps } = await page.evaluate(() => {
+          const n = (s: string) => (s === 'auto' ? 0 : parseFloat(s) || 0)
+          const SEL = '.touch-target, .touch-target-y, .touch-target-x'
+          const boxes: {
+            label: string
+            hit: { l: number; t: number; r: number; b: number }
+            vis: DOMRect
+            cx: number
+            cy: number
+            group: boolean
+          }[] = []
+          const small: string[] = []
+
+          for (const el of document.querySelectorAll<HTMLElement>(SEL)) {
             const cs = getComputedStyle(el)
             if (cs.display === 'none' || cs.visibility === 'hidden') continue
-            const r = el.getBoundingClientRect()
-            if (r.width <= 0 || r.height <= 0) continue
+            const vis = el.getBoundingClientRect()
+            if (vis.width <= 0 || vis.height <= 0) continue
             const after = getComputedStyle(el, '::after')
-            if (after.content === 'none') continue
-            // inset 是四个边相对父盒子边缘的偏移；负值 = 向外。
-            const top = parseFloat(after.top)
-            const bottom = parseFloat(after.bottom)
-            const left = parseFloat(after.left)
-            const right = parseFloat(after.right)
-            if (![top, bottom, left, right].every(Number.isFinite)) continue
-            const w = r.width - left - right
-            const h = r.height - top - bottom
-            if (w >= 44 && h >= 44) continue
-            const label = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)
-            out.push(`"${label}" hit ${Math.round(w)}x${Math.round(h)} (visual ${Math.round(r.width)}x${Math.round(r.height)})`)
+            if (after.content === 'none' || after.position !== 'absolute') continue
+            // 伪元素的包含块是宿主的 **padding box**（比 border box 小两侧
+            // border）—— 百分比与 inset 都相对它算。
+            const pad = {
+              l: vis.left + n(cs.borderLeftWidth),
+              t: vis.top + n(cs.borderTopWidth),
+              r: vis.right - n(cs.borderRightWidth),
+              b: vis.bottom - n(cs.borderBottomWidth),
+            }
+            const hit = {
+              l: pad.l + n(after.left),
+              t: pad.t + n(after.top),
+              r: pad.r - n(after.right),
+              b: pad.b - n(after.bottom),
+            }
+            const w = hit.r - hit.l
+            const h = hit.b - hit.t
+            const label = (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 36)
+            // 高度不够就是不够 —— 没有豁免。
+            if (h < 44) {
+              small.push(`"${label}" hit ${Math.round(w)}x${Math.round(h)} (visual ${Math.round(vis.width)}x${Math.round(vis.height)})`)
+            } else if (w < 44) {
+              // 宽度不足 44 但高度够：只在**间距豁免成立**时才放行。
+              //
+              // WCAG 2.5.8 的豁免是「24px 直径圆心落在元素上，圆与圆不相交」。
+              // 密集行里左右扩不开的控件（共享中缝的分段控件、gap-1 里三枚
+              // 30px 的图标按钮）宽度本身就过 2.5.8 的 24px 下限，而四边硬扩
+              // 会让相邻两枚的命中区重叠 —— 把「点偏了」变成「点错了」。
+              // 所以这里量的是**同排最近邻居的圆心距**：≥24px 即豁免成立。
+              let nearest = Infinity
+              for (const other of document.querySelectorAll<HTMLElement>(SEL)) {
+                if (other === el) continue
+                const o = other.getBoundingClientRect()
+                if (o.width <= 0 || o.height <= 0) continue
+                const vOverlap = Math.min(vis.bottom, o.bottom) - Math.max(vis.top, o.top)
+                if (vOverlap <= 2) continue // 不同排
+                nearest = Math.min(nearest, Math.hypot(vis.left + vis.width / 2 - (o.left + o.width / 2), 0))
+              }
+              if (nearest < 24) {
+                small.push(
+                  `"${label}" hit ${Math.round(w)}x${Math.round(h)} — width below 44 and the spacing exemption ` +
+                    `does not hold (nearest same-row centre is ${Math.round(nearest)}px away, needs >= 24)`,
+                )
+              }
+            }
+            // 同一组互斥选项（分段控件）里的成员：点偏命中同组的另一档是
+            // 分段控件的固有语义，不算误命中（Regex / 大小写、暂停 / 跟随、
+            // 密度三档）。
+            const group = !!el.closest('[role="group"], [role="radiogroup"], [role="tablist"]')
+            boxes.push({ label, hit, vis, cx: vis.left + vis.width / 2, cy: vis.top + vis.height / 2, group })
           }
-          return out
+
+          const overlaps: string[] = []
+          for (let i = 0; i < boxes.length; i++) {
+            for (let j = i + 1; j < boxes.length; j++) {
+              const a = boxes[i], b = boxes[j]
+              // 视觉盒子不相交的不算：它们隔着真实的空白。
+              const vOx = Math.min(a.vis.right, b.vis.right) - Math.max(a.vis.left, b.vis.left)
+              const vOy = Math.min(a.vis.bottom, b.vis.bottom) - Math.max(a.vis.top, b.vis.top)
+              if (vOx <= 0 || vOy <= 0) continue
+              const ox = Math.min(a.hit.r, b.hit.r) - Math.max(a.hit.l, b.hit.l)
+              const oy = Math.min(a.hit.b, b.hit.b) - Math.max(a.hit.t, b.hit.t)
+              if (ox <= 0.5 || oy <= 0.5) continue
+              // 同组互斥成员允许重叠。
+              if (a.group && b.group && a.vis.top === b.vis.top) continue
+              overlaps.push(
+                `"${a.label}" x "${b.label}" hit areas overlap ${Math.round(ox)}x${Math.round(oy)}px ` +
+                  `(visual gap ${Math.round(Math.max(a.vis.left, b.vis.left) - Math.min(a.vis.right, b.vis.right))}px)`,
+              )
+            }
+          }
+          return { small, overlaps }
         })
         expect(
-          smallTouch,
-          `${smallTouch.length} touch-target control(s) below the 44x44 touch floor on ${p.path} [${scheme}/${vp.name}]:\n` +
-            smallTouch.map((t) => `  → ${t}`).join('\n'),
+          small,
+          `${small.length} touch control(s) below the 44x44 touch floor on ${p.path} [${scheme}/${vp.name}]:\n` +
+            small.map((t) => `  → ${t}`).join('\n'),
+        ).toEqual([])
+        expect(
+          overlaps,
+          `${overlaps.length} pair(s) of touch hit areas overlap on ${p.path} [${scheme}/${vp.name}] — ` +
+            `tapping one can land on the other:\n` + overlaps.map((t) => `  → ${t}`).join('\n'),
         ).toEqual([])
       }
       } finally {
