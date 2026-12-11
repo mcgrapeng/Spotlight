@@ -14,9 +14,17 @@ export default defineConfig({
   // logs.spec.ts needs a live cluster; auth-live.spec.ts needs live
   // credentials (it skips without them). functional-live.spec.ts walks
   // every feature against the real cluster; verdict-live.spec.ts checks the
-  // verdict-continuity work against the same real cluster. All target the
-  // running dev stack.
-  testMatch: ['logs.spec.ts', 'auth-live.spec.ts', 'functional-live.spec.ts', 'verdict-live.spec.ts'],
+  // verdict-continuity work against the same real cluster;
+  // fixes-live.spec.ts guards the 2026-12-11 defect fixes (skip link focus,
+  // AI dock occlusion, SSE handshake state, 403 gating, scope-change
+  // notices) against the same live stack. All target the running dev stack.
+  testMatch: [
+    'logs.spec.ts',
+    'auth-live.spec.ts',
+    'functional-live.spec.ts',
+    'verdict-live.spec.ts',
+    'fixes-live.spec.ts',
+  ],
   timeout: 30_000,
   expect: { timeout: 5_000 },
   retries: 0,

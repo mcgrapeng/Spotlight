@@ -22,6 +22,11 @@ test.describe('判定连续性（真实集群）', () => {
     return r.items as any[]
   }
 
+  /** 把一个 href 变成能进 RegExp 的字面量（?、&、= 都不是元字符，但 / 和 . 是）。 */
+  function escapeRe(s: string): string {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
+
   /** 判定说了话的 Pod 里，重启最多的那个 —— 招牌案例的通用找法。 */
   async function worstNoisy(pods: any[]) {
     const noisy = pods
@@ -53,19 +58,28 @@ test.describe('判定连续性（真实集群）', () => {
     test.skip(attention === 0, '集群当前没有要人看一眼的 Pod')
 
     await page.goto('/dashboard')
-    const go = page.getByText('去看看').first()
-    await expect(go).toBeVisible()
-    await go.click()
-    await expect(page).toHaveURL(/attention=1&sort=restarts&dir=desc/)
+    // 首行是哪一条取决于**集群此刻**的状态：同为 warning 时按入队顺序（Pod
+    // 行在前），但「坏了」和「节点没就绪」是 critical，会排到 Pod 行前面 ——
+    // 那时候 hero 的「去看看」跳的是它们，不是 Pod 列表。所以先读首行的
+    // 链接，按它实际的去向断言，而不是硬编码一个 URL。
+    const hero = page.locator('section a[href]').first()
+    await expect(hero).toBeVisible()
+    const href = await hero.getAttribute('href')
+    expect(href, '首行应该是一个链接').toBeTruthy()
 
-    // 落地后第一页的行数 = 判定桶（每页 20 封顶）。
-    await page.waitForFunction(
-      () => document.querySelectorAll('tbody tr a[href*="/pods/"]').length > 0,
-      null,
-      { timeout: 8000 },
-    )
-    const rows = await page.locator('tbody tr').count()
-    expect(rows).toBe(Math.min(attention, 20))
+    await page.getByText('去看看').first().click()
+    await expect(page).toHaveURL(new RegExp(escapeRe(href!)))
+
+    // 落到 Pod 列表时，第一页的行数 = 判定桶（每页 20 封顶）。
+    if (href!.includes('attention=1')) {
+      await page.waitForFunction(
+        () => document.querySelectorAll('tbody tr a[href*="/pods/"]').length > 0,
+        null,
+        { timeout: 8000 },
+      )
+      const rows = await page.locator('tbody tr').count()
+      expect(rows).toBe(Math.min(attention, 20))
+    }
   })
 
   test('招牌案例：字段原文与判定并置，判定芯片可点开看解释', async ({ page, request }) => {
