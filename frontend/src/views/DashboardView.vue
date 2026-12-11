@@ -308,7 +308,7 @@ const actionItems = computed<Array<{
   label: string
   detail: string
   link: ActionLink
-  /** The number that earns the 48px slot on the first screen. */
+  /** The number that earns the hero slot on the first screen. */
   metric: { value: string; unit: string }
 }>>(() => {
   const items: Array<{
@@ -380,7 +380,7 @@ const actionItems = computed<Array<{
       // 落地看到的就是这 N 个。
       link: { name: 'pods', query: { attention: '1', sort: 'restarts', dir: 'desc' } },
       // 284 是这一屏里最刺眼的数字，之前它躺在右下角 16px 的表里。
-      // 48px 的主位应该放数字，不是放一句短语。
+      // 主位应该放数字，不是放一句短语。
       //
       // 但它说的是**单个 Pod 的最高值**，不是这 N 个的总和 —— 单位里标
       // 出「最高」，否则一行里是两种度量语义。
@@ -425,7 +425,7 @@ const actionItems = computed<Array<{
 // 「坏」的数字会持续把注意力从故障上拿走。所以健康分降级成阶段条下面一行
 // 事实说明，判定句（「一切正常」这类）整段删掉。
 //
-// 主位放的是这一项的数字，48px 配数字，配短语太浪费 —— 「3 个 Pod 频繁
+// 主位放的是这一项的数字，配短语太浪费 —— 「3 个 Pod 频繁
 // 重启」七个中文字在手机上折两行，把整屏往下推。
 const heroAction = computed(() => actionItems.value[0] ?? null)
 
@@ -458,7 +458,7 @@ const heroTone = computed(() => {
 
 // ponytail: 值变了，主位的数字动一下。
 //
-// 仪表盘每分钟自己刷新，刷新完 21,320 变成 3,200 —— 48px 的数字直接被
+// 仪表盘每分钟自己刷新，刷新完 21,320 变成 3,200 —— 主位的数字直接被
 // 换掉，没有任何动静。盯着这块屏的人很可能根本没发现数字变了，于是
 // 以为「还是 21,320」。
 //

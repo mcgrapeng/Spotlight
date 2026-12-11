@@ -46,7 +46,7 @@ Culprit 是一个自托管的 Kubernetes 控制台。`kubectl` 告诉你**正在
 - **K8s 术语保留原文**：`CrashLoopBackOff`、`ImagePullBackOff`、`OOMKilled`、`Running` / `Pending` / `Failed` 按 kubectl 的拼写原样显示，因为读者要能复制这些串去搜、去敲 kubectl。界面自己的判断（"失败""就绪""需要人看一眼"）用中文。
 - **权限模型**：内置 `admin` / `user` / `viewer` 三档。`viewer` 故意不含 `pods.logs`——日志是敏感的那一半。日志分析接口（`/ai/analyze`）要 **同时** 有 `ai.use` 和 `pods.logs`：它把日志原文发给模型，所以能用它的人本来就该能读日志。这条由后端强制，不依赖内置角色的巧合——自定义角色可以配出任意权限组合。集群级提问（`/ai/ask`）发的是集群概况，只要 `ai.use`。
 - **鉴权可插拔**：四种 provider（bearer / session / Teleport / 自定义插件），换一个是一个文件的事。
-- **K8s 术语带解释**：界面上的 `CrashLoopBackOff`、`OOMKilled` 这类词可以点开看「是什么 + 怎么办」。主要用户是 SRE，他们不需要；但只读账号会分发给应用开发，他们需要。收录清单在 `lib/k8sTerms.ts`（40 个词），**文案在 i18n 文件里**——界面语言跟随浏览器，英文界面下的解释也必须是英文。
+- **K8s 术语带解释**：界面上的 `CrashLoopBackOff`、`OOMKilled` 这类词可以点开看「是什么 + 怎么办」。主要用户是 SRE，他们不需要；但只读账号会分发给应用开发，他们需要。收录清单在 `lib/k8sTerms.ts`（41 个词），**文案在 i18n 文件里**——界面语言跟随浏览器，英文界面下的解释也必须是英文。
 - **数据流向被告知**：AI 面板在提问之前就说清内容发去了哪里，并按当前配置分三种说法（内网自托管 / 外部地址 / LiteLLM 默认路由）。模型部署位置没有硬约束，所以这句话不能写死。
 
 **未决事项**
@@ -65,7 +65,7 @@ Culprit 是一个自托管的 Kubernetes 控制台。`kubectl` 告诉你**正在
 - **真实集群**（当前开发环境可达，本轮对着运行中的后端核过）：289 个 Pod、48 个命名空间、3 个 Ready 节点、570 条事件。其中包含真实的失败案例——`OOMKilled`、`FailedToRetrieveImagePullSecret`、`Unhealthy`。
 - **截图**：`assets/screenshots/`（dashboard / pods / ai / login）、`.screenshots/`（多轮迭代的明暗双主题渲染）。
 - **历史审计与方向决策**：`docs/audit/` 四篇（OSS 对比、UI/UX 审计、视觉交互审计、测试套件审计）、`docs/design/` 五篇（2026-10-20、10-21、11-10 的三轮方向决策，加上 11-10 的第四轮）。`docs/` 按仓库约定不进版本库，是本地工作笔记——本文件与 `DESIGN.md` 才是进版本库的那两份。
-- **视觉规范**：`DESIGN.md` + `.impeccable/design.json`（本轮从代码提取，含 token、组件契约与 Do/Don't 清单）。
+- **视觉规范**：`DESIGN.md`（唯一权威，进版本库）。`.impeccable/design.json` 是本地工具目录的产物，**不进版本库**（`.gitignore:195`），且它是 2026-11-10 从代码提取的上一代色板（`cockpit-dark` 还是 240 色相的 `hsl(240 6% 8%)`，而实现早已换成 216 色相的石墨层）——不要拿它当规范读。
 - **必须注意的空白**：**没有真实用户反馈**——没有 issue 里的用户原话、没有访谈记录、没有使用数据。评审里任何关于"用户会怎么反应"的推断都是假设，不能写成证据。
 
 ## Product Principles

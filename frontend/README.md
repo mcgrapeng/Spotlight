@@ -71,7 +71,7 @@ src/
 ├── components/
 │   ├── ui/        # shadcn-vue primitives
 │   ├── layout/    # AppLayout / AppHeader / AppSidebar / MobileDrawer
-│   ├── common/    # StatusChip / ReasonChip / PhaseBar / RestartList / PageHeader / StatCard …
+│   ├── common/    # StatusChip / ReasonChip / PhaseBar / RestartList / PageHeader …
 │   ├── pod/       # PodStatusPill
 │   ├── log/       # LogViewer
 │   └── ai/        # AIPanel / AIProviderForm / MarkdownAnswer
